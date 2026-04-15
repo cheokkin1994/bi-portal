@@ -1,0 +1,36 @@
+package com.galaxy.biportal.glossary.dto;
+
+import jakarta.validation.constraints.Max;
+import jakarta.validation.constraints.Min;
+import jakarta.validation.constraints.Pattern;
+
+public record GlossaryTermQuery(
+        String q,
+        String businessDomain,
+        String status,
+        String owner,
+        @Pattern(regexp = "id|name|englishName|businessDomain|owner|status|updatedAt", message = "invalid sortBy")
+        String sortBy,
+        @Pattern(regexp = "asc|desc", flags = Pattern.Flag.CASE_INSENSITIVE, message = "invalid sortOrder")
+        String sortOrder,
+        @Min(1)
+        Integer page,
+        @Min(1) @Max(100)
+        Integer pageSize
+) {
+    public int pageOrDefault() {
+        return page == null ? 1 : page;
+    }
+
+    public int pageSizeOrDefault() {
+        return pageSize == null ? 10 : pageSize;
+    }
+
+    public String sortByOrDefault() {
+        return sortBy == null ? "updatedAt" : sortBy;
+    }
+
+    public String sortOrderOrDefault() {
+        return sortOrder == null ? "desc" : sortOrder.toLowerCase();
+    }
+}

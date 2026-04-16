@@ -3,13 +3,15 @@ package com.galaxy.biportal.glossary.dto;
 import jakarta.validation.constraints.Max;
 import jakarta.validation.constraints.Min;
 import jakarta.validation.constraints.Pattern;
+import java.util.List;
 
 public record GlossaryTermQuery(
         String q,
-        String businessDomain,
-        String status,
-        String owner,
-        @Pattern(regexp = "id|name|englishName|businessDomain|owner|status|updatedAt", message = "invalid sortBy")
+        List<String> businessDomain,
+        List<String> subModule,
+        List<String> status,
+        List<String> owner,
+        @Pattern(regexp = "id|name|englishName|businessDomain|subModule|owner|status|updatedAt", message = "invalid sortBy")
         String sortBy,
         @Pattern(regexp = "asc|desc", flags = Pattern.Flag.CASE_INSENSITIVE, message = "invalid sortOrder")
         String sortOrder,

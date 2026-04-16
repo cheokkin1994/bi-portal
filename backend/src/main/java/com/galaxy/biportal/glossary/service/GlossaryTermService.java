@@ -2,13 +2,14 @@ package com.galaxy.biportal.glossary.service;
 
 import com.galaxy.biportal.glossary.domain.GlossaryTerm;
 import com.galaxy.biportal.glossary.dto.GlossaryTermListItem;
+import com.galaxy.biportal.glossary.dto.GlossaryTermOptions;
 import com.galaxy.biportal.glossary.dto.GlossaryTermQuery;
 import com.galaxy.biportal.glossary.dto.PageResponse;
 import com.galaxy.biportal.glossary.repository.GlossaryTermRepository;
 import com.galaxy.biportal.glossary.repository.GlossaryTermSpecification;
 import java.util.List;
-import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
+import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Sort;
 import org.springframework.stereotype.Service;
 
@@ -16,6 +17,7 @@ import org.springframework.stereotype.Service;
 public class GlossaryTermService {
 
     private final GlossaryTermRepository glossaryTermRepository;
+    private static final int OPTIONS_LIMIT = 50;
 
     public GlossaryTermService(GlossaryTermRepository glossaryTermRepository) {
         this.glossaryTermRepository = glossaryTermRepository;
@@ -45,9 +47,30 @@ public class GlossaryTermService {
         );
     }
 
+    public GlossaryTermOptions options() {
+        var limit = PageRequest.of(0, OPTIONS_LIMIT);
+        return new GlossaryTermOptions(
+                glossaryTermRepository.findDistinctBusinessDomains(limit),
+                glossaryTermRepository.findDistinctSubModules(limit),
+                glossaryTermRepository.findDistinctOwners(limit)
+        );
+    }
+
+    public List<String> searchBusinessDomains(String q) {
+        return glossaryTermRepository.searchBusinessDomains(q, PageRequest.of(0, OPTIONS_LIMIT));
+    }
+
+    public List<String> searchSubModules(String q) {
+        return glossaryTermRepository.searchSubModules(q, PageRequest.of(0, OPTIONS_LIMIT));
+    }
+
+    public List<String> searchOwners(String q) {
+        return glossaryTermRepository.searchOwners(q, PageRequest.of(0, OPTIONS_LIMIT));
+    }
+
     private String normalizeSortField(String sortBy) {
         return switch (sortBy) {
-            case "name", "englishName", "businessDomain", "owner", "status", "id" -> sortBy;
+            case "name", "englishName", "businessDomain", "subModule", "owner", "status", "id" -> sortBy;
             case "updatedAt" -> "updatedAt";
             default -> "updatedAt";
         };

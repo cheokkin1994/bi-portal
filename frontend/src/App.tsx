@@ -1,10 +1,11 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
 import {
   Button,
   Card,
   ConfigProvider,
   Input,
   Layout,
+  Select,
   Space,
   Table,
   Tag,
@@ -44,6 +45,7 @@ const SORT_FIELDS = [
   'id',
   'name',
   'businessDomain',
+  'subModule',
   'owner',
   'status',
   'updatedAt',
@@ -53,6 +55,12 @@ type SortField = (typeof SORT_FIELDS)[number]
 
 function isSortField(v: string): v is SortField {
   return (SORT_FIELDS as readonly string[]).includes(v)
+}
+
+function selectOptions(selected: string[], remote: string[]) {
+  return [...selected, ...remote]
+    .filter((v, i, arr) => Boolean(v?.trim()) && arr.indexOf(v) === i)
+    .map((v) => ({ value: v, label: v }))
 }
 
 function statusTag(status: string) {
@@ -95,19 +103,82 @@ async function fetchTerms(params: URLSearchParams): Promise<PageResponse<Glossar
   return response.json() as Promise<PageResponse<GlossaryTermRow>>
 }
 
+async function fetchOptionList(path: string, q: string): Promise<string[]> {
+  const params = new URLSearchParams()
+  if (q.trim()) params.set('q', q.trim())
+  const response = await fetch(`/api/glossary/terms/options/${path}?${params.toString()}`)
+  if (!response.ok) {
+    throw new Error(`Options request failed: HTTP ${response.status}`)
+  }
+  return response.json() as Promise<string[]>
+}
+
 export default function App() {
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [rows, setRows] = useState<GlossaryTermRow[]>([])
   const [total, setTotal] = useState(0)
+
   const [qInput, setQInput] = useState('')
   const [q, setQ] = useState('')
+
+  // remote options for Select
+  const [businessDomainOptions, setBusinessDomainOptions] = useState<string[]>([])
+  const [subModuleOptions, setSubModuleOptions] = useState<string[]>([])
+  const [ownerOptions, setOwnerOptions] = useState<string[]>([])
+
+  const [businessDomainLoading, setBusinessDomainLoading] = useState(false)
+  const [subModuleLoading, setSubModuleLoading] = useState(false)
+  const [ownerLoading, setOwnerLoading] = useState(false)
+
+  // draft filters (user changes dropdowns, but doesn't apply yet)
+  const [businessDomainDraft, setBusinessDomainDraft] = useState<string[]>([])
+  const [subModuleDraft, setSubModuleDraft] = useState<string[]>([])
+  const [ownerDraft, setOwnerDraft] = useState<string[]>([])
+  const [statusDraft, setStatusDraft] = useState<string[]>([])
+
+  // applied filters (actually used for fetching list)
+  const [businessDomain, setBusinessDomain] = useState<string[]>([])
+  const [subModule, setSubModule] = useState<string[]>([])
+  const [owner, setOwner] = useState<string[]>([])
+  const [status, setStatus] = useState<string[]>([])
+
   const [page, setPage] = useState(1)
   const [pageSize, setPageSize] = useState(10)
   const [sortBy, setSortBy] = useState<SortField>('updatedAt')
   const [sortOrder, setSortOrder] = useState<'asc' | 'desc'>('desc')
 
+  useEffect(() => {
+    // initial load (top 50 alphabetically)
+    void (async () => {
+      try {
+        const [domains, modules, owners] = await Promise.all([
+          fetchOptionList('business-domains', ''),
+          fetchOptionList('sub-modules', ''),
+          fetchOptionList('owners', ''),
+        ])
+        setBusinessDomainOptions(domains)
+        setSubModuleOptions(modules)
+        setOwnerOptions(owners)
+      } catch (e) {
+        console.warn(e)
+      }
+    })()
+  }, [])
+
+  // debounce search helpers (no extra deps)
+  const debouncedSearch = useMemo(() => {
+    const timers = new Map<string, number>()
+    return (key: string, fn: () => void, delayMs = 250) => {
+      const existing = timers.get(key)
+      if (existing) window.clearTimeout(existing)
+      const t = window.setTimeout(fn, delayMs)
+      timers.set(key, t)
+    }
+  }, [])
+
   const load = useCallback(async () => {
+    
     setLoading(true)
     setError(null)
     const params = new URLSearchParams({
@@ -119,7 +190,24 @@ export default function App() {
     if (q.trim()) {
       params.set('q', q.trim())
     }
+    for (const v of businessDomain) {
+      const t = v.trim()
+      if (t) params.append('businessDomain', t)
+    }
+    for (const v of subModule) {
+      const t = v.trim()
+      if (t) params.append('subModule', t)
+    }
+    for (const v of owner) {
+      const t = v.trim()
+      if (t) params.append('owner', t)
+    }
+    for (const v of status) {
+      const t = v.trim()
+      if (t) params.append('status', t)
+    }
     try {
+      console.log('query:', params.toString())
       const data = await fetchTerms(params)
       setRows(data.data ?? [])
       setTotal(data.total ?? 0)
@@ -130,7 +218,7 @@ export default function App() {
     } finally {
       setLoading(false)
     }
-  }, [page, pageSize, q, sortBy, sortOrder])
+  }, [page, pageSize, q, sortBy, sortOrder, businessDomain, subModule, owner, status])
 
   useEffect(() => {
     void load()
@@ -176,6 +264,9 @@ export default function App() {
       key: 'subModule',
       minWidth: 140,
       ellipsis: true,
+      sorter: true,
+      sortOrder:
+        sortBy === 'subModule' ? (sortOrder === 'asc' ? 'ascend' : 'descend') : null,
     },
     {
       title: 'Owner',
@@ -351,23 +442,136 @@ export default function App() {
                     value={qInput}
                     onChange={(e) => setQInput(e.target.value)}
                     onPressEnter={() => {
+                      // typing Enter only updates the text; Apply button applies everything
                       setQ(qInput)
-                      setPage(1)
                     }}
                     allowClear
                   />
+                </Space.Compact>
+                <Text type="secondary">API: same origin / proxy to :8080</Text>
+              </Space>
+
+              <Space wrap style={{ width: '100%', justifyContent: 'space-between' }}>
+                <Space wrap>
+                  <Select
+                    mode="multiple"
+                    style={{ minWidth: 240, maxWidth: 320 }}
+                    placeholder="All domains"
+                    value={businessDomainDraft}
+                    allowClear
+                    showSearch
+                    maxTagCount="responsive"
+                    filterOption={false}
+                    loading={businessDomainLoading}
+                    options={selectOptions(businessDomainDraft, businessDomainOptions)}
+                    onChange={(v) => setBusinessDomainDraft(v ?? [])}
+                    onSearch={(text) => {
+                      debouncedSearch('bd', async () => {
+                        setBusinessDomainLoading(true)
+                        try {
+                          setBusinessDomainOptions(await fetchOptionList('business-domains', text))
+                        } finally {
+                          setBusinessDomainLoading(false)
+                        }
+                      })
+                    }}
+                  />
+                  <Select
+                    mode="multiple"
+                    style={{ minWidth: 240, maxWidth: 320 }}
+                    placeholder="All modules"
+                    value={subModuleDraft}
+                    allowClear
+                    showSearch
+                    maxTagCount="responsive"
+                    filterOption={false}
+                    loading={subModuleLoading}
+                    options={selectOptions(subModuleDraft, subModuleOptions)}
+                    onChange={(v) => setSubModuleDraft(v ?? [])}
+                    onSearch={(text) => {
+                      debouncedSearch('sm', async () => {
+                        setSubModuleLoading(true)
+                        try {
+                          setSubModuleOptions(await fetchOptionList('sub-modules', text))
+                        } finally {
+                          setSubModuleLoading(false)
+                        }
+                      })
+                    }}
+                  />
+                  <Select
+                    mode="multiple"
+                    style={{ minWidth: 240, maxWidth: 320 }}
+                    placeholder="All owners"
+                    value={ownerDraft}
+                    allowClear
+                    showSearch
+                    maxTagCount="responsive"
+                    filterOption={false}
+                    loading={ownerLoading}
+                    options={selectOptions(ownerDraft, ownerOptions)}
+                    onChange={(v) => setOwnerDraft(v ?? [])}
+                    onSearch={(text) => {
+                      debouncedSearch('ow', async () => {
+                        setOwnerLoading(true)
+                        try {
+                          setOwnerOptions(await fetchOptionList('owners', text))
+                        } finally {
+                          setOwnerLoading(false)
+                        }
+                      })
+                    }}
+                  />
+                  <Select
+                    mode="multiple"
+                    style={{ minWidth: 200, maxWidth: 280 }}
+                    placeholder="All status"
+                    value={statusDraft}
+                    allowClear
+                    maxTagCount="responsive"
+                    options={[
+                      { value: 'active', label: 'active' },
+                      { value: 'draft', label: 'draft' },
+                      { value: 'deprecated', label: 'deprecated' },
+                    ]}
+                    onChange={(v) => setStatusDraft(v ?? [])}
+                  />
+                </Space>
+
+                <Space>
                   <Button
                     type="primary"
                     onClick={() => {
                       setQ(qInput)
+                      setBusinessDomain(businessDomainDraft)
+                      setSubModule(subModuleDraft)
+                      setOwner(ownerDraft)
+                      setStatus(statusDraft)
                       setPage(1)
                     }}
                   >
-                    Search
+                    Apply Search
                   </Button>
-                </Space.Compact>
-                <Text type="secondary">API: same origin / proxy to :8080</Text>
+                  <Button
+                    onClick={() => {
+                      setQInput('')
+                      setQ('')
+                      setBusinessDomainDraft([])
+                      setSubModuleDraft([])
+                      setOwnerDraft([])
+                      setStatusDraft([])
+                      setBusinessDomain([])
+                      setSubModule([])
+                      setOwner([])
+                      setStatus([])
+                      setPage(1)
+                    }}
+                  >
+                    Reset All
+                  </Button>
+                </Space>
               </Space>
+
               {error ? <Text type="danger">{error}</Text> : null}
               <Table<GlossaryTermRow>
                 rowKey="id"

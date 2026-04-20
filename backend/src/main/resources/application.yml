@@ -1,6 +1,7 @@
 spring:
   datasource:
-    url: ${DB_URL:jdbc:postgresql://localhost:5432/bi_portal}
+    # currentSchema avoids "no schema has been selected to create in" when public was dropped or search_path is empty
+    url: ${DB_URL:jdbc:postgresql://localhost:5432/bi_portal?currentSchema=public}
     username: ${DB_USERNAME:postgres}
     password: root
   jpa:
@@ -9,12 +10,16 @@ spring:
     open-in-view: false
     properties:
       hibernate:
+        default_schema: public
         format_sql: true
   flyway:
     enabled: true
     url: ${spring.datasource.url}
     user: ${spring.datasource.username}
     password: ${spring.datasource.password}
+    default-schema: public
+    schemas: public
+    create-schemas: true
 
 server:
   port: 8080

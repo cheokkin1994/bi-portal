@@ -3,6 +3,9 @@
 -- If your DB already ran the old V1–V3 scripts, either use a fresh DB or repair Flyway history
 -- and drop table glossary_terms before re-running migrations.
 
+CREATE SCHEMA IF NOT EXISTS public;
+SET search_path TO public;
+
 CREATE TABLE glossary_terms (
     id BIGSERIAL PRIMARY KEY,
     name VARCHAR(200) NOT NULL,

@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useLocation, useNavigate } from 'react-router-dom'
 import {
   Button,
   Card,
@@ -9,11 +10,31 @@ import {
   Space,
   Table,
   Tag,
+  Tooltip,
   Typography,
   theme,
 } from 'antd'
 import type { TableProps } from 'antd'
 import zhTW from 'antd/locale/zh_TW'
+import AdminAccessPage from './AdminAccessPage'
+import AdminUsersPage from './AdminUsersPage'
+
+/** Dev: always on. Production: set `VITE_SHOW_PLATFORM_ADMIN=true` to show (until real auth gates this). */
+function isPlatformAdminNavVisible(): boolean {
+  return import.meta.env.DEV || import.meta.env.VITE_SHOW_PLATFORM_ADMIN === 'true'
+}
+
+const PATH_GLOSSARY = '/glossary'
+const PATH_BUSINESS_GROUPS = '/business-groups'
+const PATH_PLATFORM = '/platform'
+
+const SPA_PATHS = [PATH_GLOSSARY, PATH_BUSINESS_GROUPS, PATH_PLATFORM] as const
+
+function viewFromPathname(pathname: string): 'glossary' | 'accessGroups' | 'platformUsers' {
+  if (pathname === PATH_BUSINESS_GROUPS) return 'accessGroups'
+  if (pathname === PATH_PLATFORM) return 'platformUsers'
+  return 'glossary'
+}
 
 const { Header, Content } = Layout
 const { Title, Text } = Typography
@@ -114,6 +135,10 @@ async function fetchOptionList(path: string, q: string): Promise<string[]> {
 }
 
 export default function App() {
+  const navigate = useNavigate()
+  const location = useLocation()
+  const appView = useMemo(() => viewFromPathname(location.pathname), [location.pathname])
+  const showPlatformAdminNav = isPlatformAdminNavVisible()
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [rows, setRows] = useState<GlossaryTermRow[]>([])
@@ -147,6 +172,22 @@ export default function App() {
   const [pageSize, setPageSize] = useState(10)
   const [sortBy, setSortBy] = useState<SortField>('updatedAt')
   const [sortOrder, setSortOrder] = useState<'asc' | 'desc'>('desc')
+
+  useEffect(() => {
+    if (location.pathname === '/') {
+      navigate(PATH_GLOSSARY, { replace: true })
+      return
+    }
+    if (!SPA_PATHS.includes(location.pathname as (typeof SPA_PATHS)[number])) {
+      navigate(PATH_GLOSSARY, { replace: true })
+    }
+  }, [location.pathname, navigate])
+
+  useEffect(() => {
+    if (!showPlatformAdminNav && location.pathname === PATH_PLATFORM) {
+      navigate(PATH_GLOSSARY, { replace: true })
+    }
+  }, [showPlatformAdminNav, location.pathname, navigate])
 
   useEffect(() => {
     // initial load (top 50 alphabetically)
@@ -398,6 +439,18 @@ export default function App() {
             activeBorderColor: 'rgba(138, 180, 255, 0.55)',
             hoverBorderColor: 'rgba(138, 180, 255, 0.35)',
           },
+          Select: {
+            optionSelectedBg: 'rgba(139, 127, 255, 0.22)',
+            optionActiveBg: 'rgba(255, 255, 255, 0.06)',
+          },
+          Tabs: {
+            itemColor: 'rgba(183, 192, 223, 0.75)',
+            itemSelectedColor: '#8b7fff',
+            itemHoverColor: '#a89fff',
+            itemActiveColor: '#8b7fff',
+            inkBarColor: '#8b7fff',
+            titleFontSizeLG: 16,
+          },
           Pagination: {
             colorBgContainer: 'rgba(13, 18, 40, 0.55)',
           },
@@ -409,13 +462,42 @@ export default function App() {
           style={{
             display: 'flex',
             alignItems: 'center',
+            justifyContent: 'space-between',
             paddingInline: 24,
             borderBottom: '1px solid rgba(255,255,255,0.08)',
           }}
         >
           <Title level={4} style={{ color: '#fff', margin: 0, fontWeight: 600 }}>
-            Business Glossary
+            {appView === 'glossary'
+              ? 'Business Glossary'
+              : appView === 'accessGroups'
+                ? 'Business Group Management'
+                : 'Platform administration'}
           </Title>
+          <Space wrap>
+            <Button
+              type={appView === 'glossary' ? 'primary' : 'default'}
+              onClick={() => navigate(PATH_GLOSSARY)}
+            >
+              Glossary
+            </Button>
+            <Button
+              type={appView === 'accessGroups' ? 'primary' : 'default'}
+              onClick={() => navigate(PATH_BUSINESS_GROUPS)}
+            >
+              Business Group Management
+            </Button>
+            {showPlatformAdminNav ? (
+              <Tooltip title="User accounts and platform admin (global_admin). Intended for platform administrators only; gate with login later.">
+                <Button
+                  type={appView === 'platformUsers' ? 'primary' : 'default'}
+                  onClick={() => navigate(PATH_PLATFORM)}
+                >
+                  Platform administration
+                </Button>
+              </Tooltip>
+            ) : null}
+          </Space>
         </Header>
         <Content
           style={{
@@ -425,6 +507,33 @@ export default function App() {
             boxSizing: 'border-box',
           }}
         >
+          {appView === 'accessGroups' ? (
+            <Card
+              styles={{ body: { padding: 20 } }}
+              style={{
+                width: '100%',
+                maxWidth: '100%',
+                border: '1px solid rgba(255,255,255,0.1)',
+                boxShadow: '0 18px 50px rgba(0,0,0,0.45)',
+              }}
+            >
+              <AdminAccessPage />
+            </Card>
+          ) : null}
+          {appView === 'platformUsers' ? (
+            <Card
+              styles={{ body: { padding: 20 } }}
+              style={{
+                width: '100%',
+                maxWidth: '100%',
+                border: '1px solid rgba(255,255,255,0.1)',
+                boxShadow: '0 18px 50px rgba(0,0,0,0.45)',
+              }}
+            >
+              <AdminUsersPage />
+            </Card>
+          ) : null}
+          {appView === 'glossary' ? (
           <Card
             styles={{ body: { padding: 20 } }}
             style={{
@@ -592,6 +701,7 @@ export default function App() {
               />
             </Space>
           </Card>
+          ) : null}
         </Content>
       </Layout>
     </ConfigProvider>

@@ -38,6 +38,8 @@ sequenceDiagram
   end
 ```
 
+
+
 ### 1b. 選擇篩選選項時（草稿階段）
 
 ```mermaid
@@ -57,6 +59,8 @@ sequenceDiagram
   Note over C: 只更新草稿 state，不呼叫詞條列表 API
 ```
 
+
+
 ### 1c. 按 Apply Search
 
 ```mermaid
@@ -74,6 +78,8 @@ sequenceDiagram
   Note right of C: q、多個 businessDomain subModule owner status、排序、分頁
   S-->>C: PageResponse
 ```
+
+
 
 ---
 
@@ -143,9 +149,11 @@ classDiagram
   PageResponse ..> GlossaryTermListItem : T 實際為列表項
 ```
 
+
+
 ---
 
-## 3. 類圖（二）服務、查詢條件與持久層
+## 3. 
 
 ```mermaid
 classDiagram
@@ -212,3 +220,6 @@ classDiagram
   GlossaryTermRepository ..> GlossaryTerm : JPA 實體
   GlossaryTermService ..> GlossaryTerm : 轉 DTO
 ```
+
+
+

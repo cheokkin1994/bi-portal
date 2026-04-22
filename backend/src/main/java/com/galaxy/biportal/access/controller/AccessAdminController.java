@@ -9,9 +9,16 @@ import com.galaxy.biportal.access.dto.AccessDtos.PutGroupPlatformRequest;
 import com.galaxy.biportal.access.dto.AccessDtos.PutMemberRequest;
 import com.galaxy.biportal.access.dto.AccessDtos.UpdateGroupRequest;
 import com.galaxy.biportal.access.dto.AccessDtos.UpdateUserRequest;
+import com.galaxy.biportal.access.dto.AccessDtos.BusinessDomainRow;
+import com.galaxy.biportal.access.dto.AccessDtos.BusinessSubModuleRow;
+import com.galaxy.biportal.access.dto.AccessDtos.CreateBusinessDomainRequest;
+import com.galaxy.biportal.access.dto.AccessDtos.CreateBusinessSubModuleRequest;
+import com.galaxy.biportal.access.dto.AccessDtos.UpdateBusinessDomainRequest;
+import com.galaxy.biportal.access.dto.AccessDtos.UpdateBusinessSubModuleRequest;
 import com.galaxy.biportal.access.dto.AccessDtos.UserSummary;
 import com.galaxy.biportal.audit.AuditQueryService;
 import com.galaxy.biportal.access.service.AccessAdminService;
+import com.galaxy.biportal.access.service.GroupDomainService;
 import jakarta.validation.Valid;
 import java.util.List;
 import org.springframework.http.HttpStatus;
@@ -31,10 +38,15 @@ import org.springframework.web.bind.annotation.RestController;
 public class AccessAdminController {
 
     private final AccessAdminService accessAdminService;
+    private final GroupDomainService groupDomainService;
     private final AuditQueryService auditQueryService;
 
-    public AccessAdminController(AccessAdminService accessAdminService, AuditQueryService auditQueryService) {
+    public AccessAdminController(
+            AccessAdminService accessAdminService,
+            GroupDomainService groupDomainService,
+            AuditQueryService auditQueryService) {
         this.accessAdminService = accessAdminService;
+        this.groupDomainService = groupDomainService;
         this.auditQueryService = auditQueryService;
     }
 
@@ -82,6 +94,60 @@ public class AccessAdminController {
     @PutMapping("/users/{userId}")
     public UserSummary putUser(@PathVariable long userId, @Valid @RequestBody UpdateUserRequest body) {
         return accessAdminService.updateUser(userId, body);
+    }
+
+    /** Owner-managed registry: business domains under this group. */
+    @GetMapping("/groups/{groupId}/domains")
+    public List<BusinessDomainRow> listDomains(@PathVariable long groupId) {
+        return groupDomainService.listDomains(groupId);
+    }
+
+    @PostMapping("/groups/{groupId}/domains")
+    @ResponseStatus(HttpStatus.CREATED)
+    public BusinessDomainRow postDomain(@PathVariable long groupId, @Valid @RequestBody CreateBusinessDomainRequest body) {
+        return groupDomainService.createDomain(groupId, body);
+    }
+
+    @PutMapping("/groups/{groupId}/domains/{domainId}")
+    public BusinessDomainRow putDomain(
+            @PathVariable long groupId,
+            @PathVariable long domainId,
+            @Valid @RequestBody UpdateBusinessDomainRequest body) {
+        return groupDomainService.updateDomain(groupId, domainId, body);
+    }
+
+    @DeleteMapping("/groups/{groupId}/domains/{domainId}")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    public void deleteDomain(@PathVariable long groupId, @PathVariable long domainId) {
+        groupDomainService.deleteDomain(groupId, domainId);
+    }
+
+    @GetMapping("/groups/{groupId}/domains/{domainId}/sub-modules")
+    public List<BusinessSubModuleRow> listSubModules(@PathVariable long groupId, @PathVariable long domainId) {
+        return groupDomainService.listSubModules(groupId, domainId);
+    }
+
+    @PostMapping("/groups/{groupId}/domains/{domainId}/sub-modules")
+    @ResponseStatus(HttpStatus.CREATED)
+    public BusinessSubModuleRow postSubModule(
+            @PathVariable long groupId,
+            @PathVariable long domainId,
+            @Valid @RequestBody CreateBusinessSubModuleRequest body) {
+        return groupDomainService.createSubModule(groupId, domainId, body);
+    }
+
+    @PutMapping("/groups/{groupId}/sub-modules/{subModuleId}")
+    public BusinessSubModuleRow putSubModule(
+            @PathVariable long groupId,
+            @PathVariable long subModuleId,
+            @Valid @RequestBody UpdateBusinessSubModuleRequest body) {
+        return groupDomainService.updateSubModule(groupId, subModuleId, body);
+    }
+
+    @DeleteMapping("/groups/{groupId}/sub-modules/{subModuleId}")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    public void deleteSubModule(@PathVariable long groupId, @PathVariable long subModuleId) {
+        groupDomainService.deleteSubModule(groupId, subModuleId);
     }
 
     @GetMapping("/groups/{groupId}/members")

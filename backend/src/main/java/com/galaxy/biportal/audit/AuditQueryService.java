@@ -26,7 +26,7 @@ public class AuditQueryService {
                 """
                 select
                   id,
-                  to_char(at at time zone 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS\"Z\"') as at_utc,
+                  to_char(created_at at time zone 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS\"Z\"') as at_utc,
                   actor_user_id,
                   actor_label,
                   request_id,
@@ -43,7 +43,7 @@ public class AuditQueryService {
                    or (lower(coalesce(resource_type,'')) like ?)
                    or (lower(coalesce(resource_id,'')) like ?)
                    or (lower(coalesce(summary,'')) like ?)
-                order by at desc, id desc
+                order by created_at desc, id desc
                 limit ?
                 """,
                 (rs, rowNum) -> new AuditEventRow(

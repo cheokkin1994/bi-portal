@@ -1,7 +1,11 @@
 package com.galaxy.biportal.glossary.repository;
 
+import com.galaxy.biportal.access.domain.BusinessGroupDomain;
+import com.galaxy.biportal.access.domain.BusinessGroupSubModule;
 import com.galaxy.biportal.glossary.domain.GlossaryTerm;
 import com.galaxy.biportal.glossary.dto.GlossaryTermQuery;
+import jakarta.persistence.criteria.Join;
+import jakarta.persistence.criteria.JoinType;
 import jakarta.persistence.criteria.Predicate;
 import java.util.ArrayList;
 import java.util.LinkedHashSet;
@@ -17,6 +21,10 @@ public final class GlossaryTermSpecification {
 
     public static Specification<GlossaryTerm> byQuery(GlossaryTermQuery query) {
         return (root, cq, cb) -> {
+            cq.distinct(true);
+            Join<GlossaryTerm, BusinessGroupDomain> domainJoin = root.join("domain", JoinType.INNER);
+            Join<GlossaryTerm, BusinessGroupSubModule> subJoin = root.join("subModule", JoinType.LEFT);
+
             List<Predicate> predicates = new ArrayList<>();
 
             if (StringUtils.hasText(query.q())) {
@@ -32,13 +40,13 @@ public final class GlossaryTermSpecification {
                 );
             }
 
-            List<String> domains = distinctNonBlank(query.businessDomain());
-            if (!domains.isEmpty()) {
-                predicates.add(root.get("businessDomain").in(domains));
+            List<String> domainCodes = distinctNonBlank(query.businessDomain());
+            if (!domainCodes.isEmpty()) {
+                predicates.add(domainJoin.get("code").in(domainCodes));
             }
-            List<String> modules = distinctNonBlank(query.subModule());
-            if (!modules.isEmpty()) {
-                predicates.add(root.get("subModule").in(modules));
+            List<String> subModuleCodes = distinctNonBlank(query.subModule());
+            if (!subModuleCodes.isEmpty()) {
+                predicates.add(subJoin.get("code").in(subModuleCodes));
             }
             List<String> statuses = distinctNonBlank(query.status());
             if (!statuses.isEmpty()) {

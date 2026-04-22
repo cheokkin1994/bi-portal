@@ -11,6 +11,7 @@ import jakarta.persistence.ManyToOne;
 import jakarta.persistence.Table;
 import java.time.OffsetDateTime;
 import org.hibernate.annotations.CreationTimestamp;
+import org.hibernate.annotations.UpdateTimestamp;
 
 @Entity
 @Table(name = "business_groups")
@@ -30,16 +31,16 @@ public class BusinessGroup {
     private String description;
 
     @ManyToOne(fetch = FetchType.LAZY)
-    @JoinColumn(name = "created_by_user_id")
-    private AppUser createdBy;
-
-    @ManyToOne(fetch = FetchType.LAZY)
     @JoinColumn(name = "owner_user_id")
     private AppUser owner;
 
     @CreationTimestamp
     @Column(name = "created_at", nullable = false, updatable = false)
     private OffsetDateTime createdAt;
+
+    @UpdateTimestamp
+    @Column(name = "updated_at", nullable = false)
+    private OffsetDateTime updatedAt;
 
     public Long getId() {
         return id;
@@ -61,16 +62,12 @@ public class BusinessGroup {
         return createdAt;
     }
 
-    public AppUser getCreatedBy() {
-        return createdBy;
+    public OffsetDateTime getUpdatedAt() {
+        return updatedAt;
     }
 
     public AppUser getOwner() {
         return owner;
-    }
-
-    public void setCreatedBy(AppUser createdBy) {
-        this.createdBy = createdBy;
     }
 
     public void setOwner(AppUser owner) {

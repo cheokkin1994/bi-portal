@@ -1,6 +1,5 @@
 import { useCallback, useEffect, useMemo, useState, type Key } from 'react'
 import {
-  Alert,
   Button,
   Card,
   Input,
@@ -9,25 +8,41 @@ import {
   Space,
   Table,
   Tabs,
-  Tag,
-  Tooltip,
   Typography,
   message,
 } from 'antd'
+import GroupRegistryTab, { type BusinessDomainRow, type BusinessSubModuleRow } from './GroupRegistryTab'
+import { formatUtcLabel } from './formatUtc'
 import type { ColumnsType } from 'antd/es/table'
 import type { TableRowSelection } from 'antd/es/table/interface'
 
 const { Text, Title } = Typography
+
+type RegistrySubModuleFlatRow = BusinessSubModuleRow & { domainCode: string; domainName: string }
+
+/** Domain row in preview; always carries parent BG for global vs scoped views. */
+type RegistryDomainPreview = BusinessDomainRow & {
+  businessGroupId: number
+  businessGroupCode: string
+  businessGroupName: string
+}
+
+type RegistryPreviewRow = {
+  key: string
+  domain: RegistryDomainPreview
+  /** Shown when the row is expanded (depends on search). */
+  visibleSubs: RegistrySubModuleFlatRow[]
+}
 
 type GroupSummary = {
   id: number
   code: string
   name: string
   description?: string | null
-  createdByUserId?: number | null
-  createdByDisplayName?: string | null
   ownerUserId?: number | null
   ownerDisplayName?: string | null
+  createdAt?: string | null
+  updatedAt?: string | null
 }
 type UserSummary = {
   id: number
@@ -60,6 +75,12 @@ const ELEVATED_GROUP_ROLES = [
   { value: 'BUSINESS_GROUP_ANALYST', label: 'Business Group Analyst' },
 ] as const
 
+/** IM membership API only assigns Analyst; designated owner is set under Platform → Business Groups. */
+const MEMBER_TAB_ASSIGNABLE_ROLE = 'BUSINESS_GROUP_ANALYST' as const
+const MEMBER_TAB_ROLE_OPTIONS_ANALYST = [
+  { value: MEMBER_TAB_ASSIGNABLE_ROLE, label: 'Business Group Analyst' },
+]
+
 function roleLabel(role: string) {
   const fromElevated = ELEVATED_GROUP_ROLES.find((r) => r.value === role)?.label
   if (fromElevated) return fromElevated
@@ -68,34 +89,21 @@ function roleLabel(role: string) {
 }
 
 function selectOptionsForMemberRole(serverRole: string | undefined, effectiveRole: string, isPendingAdd: boolean) {
-  const elevated = ELEVATED_GROUP_ROLES.map((r) => ({ value: r.value, label: r.label }))
-  if (isPendingAdd) return elevated
+  if (isPendingAdd) return MEMBER_TAB_ROLE_OPTIONS_ANALYST
   const legacy = serverRole === 'VIEWER' || effectiveRole === 'VIEWER'
   if (legacy) {
     return [
       {
         value: 'VIEWER',
-        label: 'Viewer (legacy) — upgrade to Owner/Analyst or Remove',
+        label: 'Viewer (legacy) — upgrade to Analyst or Remove',
       },
-      ...elevated,
+      ...MEMBER_TAB_ROLE_OPTIONS_ANALYST,
     ]
   }
-  return elevated
+  return MEMBER_TAB_ROLE_OPTIONS_ANALYST
 }
 
 const EM_DASH = '—'
-
-function internalLoginId(u: UserSummary | undefined, fallbackUsername?: string): string {
-  return (u?.internalUserId ?? u?.username ?? fallbackUsername ?? '').trim()
-}
-
-function userExternalTail(u: UserSummary | undefined): string {
-  const parts: string[] = []
-  if (u?.externalSubject) parts.push(`External ID ${u.externalSubject}`)
-  if (u?.externalTenantId) parts.push(`Tenant ${u.externalTenantId}`)
-  if (!u?.externalSubject && u?.identityProvider) parts.push(`IdP ${u.identityProvider}`)
-  return parts.join(' · ')
-}
 
 function UserIdentityCell({ u }: { u: UserSummary | undefined }) {
   return (
@@ -122,19 +130,15 @@ function UserIdentityCell({ u }: { u: UserSummary | undefined }) {
   )
 }
 
-function previewUserFullLine(
+/** Short label for change-preview lists (display name + login). */
+function previewUserShortLine(
   userId: number,
   u: UserSummary | undefined,
   fallback?: { displayName: string; username: string }
 ): string {
   const display = u?.displayName ?? fallback?.displayName ?? `User #${userId}`
-  const internal = internalLoginId(u, fallback?.username)
-  const chunks: string[] = [display]
-  if (internal) chunks.push(`internal ${internal}`)
-  chunks.push(`User ID ${u?.id ?? userId}`)
-  const tail = userExternalTail(u)
-  if (tail) chunks.push(tail)
-  return chunks.join(' · ')
+  const login = u?.username ?? fallback?.username ?? ''
+  return login ? `${display} (${login})` : display
 }
 
 async function jsonFetch<T>(url: string, init?: RequestInit): Promise<T> {
@@ -166,13 +170,223 @@ export default function AdminAccessPage() {
   const [selectedRowKeys, setSelectedRowKeys] = useState<Key[]>([])
   const [candidateSearchQuery, setCandidateSearchQuery] = useState('')
   const [selectedCandidateKeys, setSelectedCandidateKeys] = useState<Key[]>([])
-  const [defaultAddRole, setDefaultAddRole] = useState<string>('BUSINESS_GROUP_ANALYST')
-  const [accessTab, setAccessTab] = useState<'settings' | 'members'>('members')
+  const [accessTab, setAccessTab] = useState<'settings' | 'members' | 'registry'>('members')
   const [settingsName, setSettingsName] = useState('')
   const [settingsDescription, setSettingsDescription] = useState('')
   const [settingsSaving, setSettingsSaving] = useState(false)
+  const [groupListQuery, setGroupListQuery] = useState('')
+  const [registryDomainRows, setRegistryDomainRows] = useState<RegistryDomainPreview[]>([])
+  const [registrySubRows, setRegistrySubRows] = useState<RegistrySubModuleFlatRow[]>([])
+  const [registryLoading, setRegistryLoading] = useState(false)
+  const [registryFilterDomain, setRegistryFilterDomain] = useState('')
+  const [registryFilterBusiness, setRegistryFilterBusiness] = useState('')
+  const [registryFilterOwner, setRegistryFilterOwner] = useState('')
+  /** When search is empty, user-controlled expand/collapse. */
+  const [manualRegistryExpandedKeys, setManualRegistryExpandedKeys] = useState<string[]>([])
 
   const selectedGroup = useMemo(() => groups.find((g) => g.id === groupId) ?? null, [groups, groupId])
+
+  const filteredGroupsForPicker = useMemo(() => {
+    const raw = groupListQuery.trim().toLowerCase()
+    if (!raw) return groups
+    const tokens = raw.split(/\s+/).filter(Boolean)
+    return groups.filter((g) => {
+      const code = g.code.toLowerCase()
+      const name = g.name.toLowerCase()
+      const owner = (g.ownerDisplayName ?? '').toLowerCase()
+      const idStr = String(g.id)
+      return tokens.every((t) => code.includes(t) || name.includes(t) || owner.includes(t) || idStr.includes(t))
+    })
+  }, [groups, groupListQuery])
+
+  useEffect(() => {
+    setRegistryFilterDomain('')
+    setRegistryFilterBusiness('')
+    setRegistryFilterOwner('')
+    setManualRegistryExpandedKeys([])
+    if (groups.length === 0) {
+      setRegistryDomainRows([])
+      setRegistrySubRows([])
+      setRegistryLoading(false)
+      return
+    }
+    let cancelled = false
+    setRegistryLoading(true)
+    void (async () => {
+      const fail = (e: unknown) => {
+        if (!cancelled) {
+          message.error(e instanceof Error ? e.message : 'Load registry preview failed')
+          setRegistryDomainRows([])
+          setRegistrySubRows([])
+        }
+      }
+      try {
+        if (groupId == null) {
+          const domainRows: RegistryDomainPreview[] = []
+          const allSubs: RegistrySubModuleFlatRow[] = []
+          for (const g of groups) {
+            if (cancelled) return
+            const doms = await jsonFetch<BusinessDomainRow[]>(`/api/access/groups/${g.id}/domains`)
+            for (const d of doms) {
+              domainRows.push({
+                ...d,
+                businessGroupId: g.id,
+                businessGroupCode: g.code,
+                businessGroupName: g.name,
+              })
+            }
+            await Promise.all(
+              doms.map(async (d) => {
+                const subs = await jsonFetch<BusinessSubModuleRow[]>(
+                  `/api/access/groups/${g.id}/domains/${d.id}/sub-modules`,
+                )
+                for (const s of subs) {
+                  allSubs.push({ ...s, domainCode: d.code, domainName: d.name })
+                }
+              }),
+            )
+          }
+          if (cancelled) return
+          setRegistryDomainRows(domainRows)
+          setRegistrySubRows(allSubs)
+        } else {
+          const g = groups.find((x) => x.id === groupId)
+          if (!g) {
+            setRegistryDomainRows([])
+            setRegistrySubRows([])
+            return
+          }
+          const doms = await jsonFetch<BusinessDomainRow[]>(`/api/access/groups/${groupId}/domains`)
+          if (cancelled) return
+          const domainRows: RegistryDomainPreview[] = doms.map((d) => ({
+            ...d,
+            businessGroupId: g.id,
+            businessGroupCode: g.code,
+            businessGroupName: g.name,
+          }))
+          setRegistryDomainRows(domainRows)
+          const pairs = await Promise.all(
+            doms.map(async (d) => {
+              const subs = await jsonFetch<BusinessSubModuleRow[]>(
+                `/api/access/groups/${groupId}/domains/${d.id}/sub-modules`,
+              )
+              return subs.map((s) => ({ ...s, domainCode: d.code, domainName: d.name }))
+            }),
+          )
+          if (cancelled) return
+          setRegistrySubRows(pairs.flat())
+        }
+      } catch (e) {
+        fail(e)
+      } finally {
+        if (!cancelled) setRegistryLoading(false)
+      }
+    })()
+    return () => {
+      cancelled = true
+    }
+  }, [groupId, groups])
+
+  const subsByDomainId = useMemo(() => {
+    const m = new Map<number, RegistrySubModuleFlatRow[]>()
+    for (const s of registrySubRows) {
+      const list = m.get(s.domainId) ?? []
+      list.push(s)
+      m.set(s.domainId, list)
+    }
+    return m
+  }, [registrySubRows])
+
+  function parseFilterTokens(s: string): string[] {
+    return s.trim().toLowerCase().split(/\s+/).filter(Boolean)
+  }
+
+  function hayMatchesTokens(hay: string, tokens: string[]) {
+    if (tokens.length === 0) return true
+    const h = hay.toLowerCase()
+    return tokens.every((t) => h.includes(t))
+  }
+
+  const registryPreviewRows = useMemo((): RegistryPreviewRow[] => {
+    const domainTok = parseFilterTokens(registryFilterDomain)
+    const businessTok = parseFilterTokens(registryFilterBusiness)
+    const ownerTok = parseFilterTokens(registryFilterOwner)
+
+    const rows: RegistryPreviewRow[] = []
+
+    for (const d of registryDomainRows) {
+      const g = groups.find((x) => x.id === d.businessGroupId)
+      const allSubs = subsByDomainId.get(d.id) ?? []
+
+      const businessHay = [d.businessGroupName, d.businessGroupCode, String(d.businessGroupId)].join(' ')
+      const ownerHay = [g?.ownerDisplayName ?? '', g?.ownerUserId != null ? String(g.ownerUserId) : ''].join(' ')
+
+      const businessPass = hayMatchesTokens(businessHay, businessTok)
+      const ownerPass = hayMatchesTokens(ownerHay, ownerTok)
+      if (!businessPass || !ownerPass) continue
+
+      const domainRowHay = [d.code, d.name, d.description ?? '', String(d.id)].join(' ')
+      const subHay = (s: RegistrySubModuleFlatRow) =>
+        [s.code, s.name, s.description ?? '', String(s.id), s.domainName ?? ''].join(' ')
+
+      if (domainTok.length === 0) {
+        rows.push({ key: `domain-${d.id}`, domain: d, visibleSubs: allSubs })
+        continue
+      }
+
+      const domainRowMatches = hayMatchesTokens(domainRowHay, domainTok)
+      const matchingSubs = allSubs.filter((s) => hayMatchesTokens(subHay(s), domainTok))
+
+      if (domainRowMatches) {
+        rows.push({ key: `domain-${d.id}`, domain: d, visibleSubs: allSubs })
+      } else if (matchingSubs.length > 0) {
+        rows.push({ key: `domain-${d.id}`, domain: d, visibleSubs: matchingSubs })
+      }
+    }
+
+    return rows
+  }, [
+    registryDomainRows,
+    registryFilterDomain,
+    registryFilterBusiness,
+    registryFilterOwner,
+    subsByDomainId,
+    groups,
+  ])
+
+  const registrySearchActive =
+    registryFilterDomain.trim().length > 0 ||
+    registryFilterBusiness.trim().length > 0 ||
+    registryFilterOwner.trim().length > 0
+
+  const registryExpandedRowKeys = useMemo(() => {
+    if (registrySearchActive) {
+      return registryPreviewRows.filter((r) => r.visibleSubs.length > 0).map((r) => r.key)
+    }
+    return manualRegistryExpandedKeys
+  }, [registrySearchActive, registryPreviewRows, manualRegistryExpandedKeys])
+
+  const registryExpandableKeys = useMemo(
+    () => registryPreviewRows.filter((r) => r.visibleSubs.length > 0).map((r) => r.key),
+    [registryPreviewRows],
+  )
+
+  const registryAllExpandedManual = useMemo(() => {
+    if (registryExpandableKeys.length === 0) return true
+    const expanded = new Set(manualRegistryExpandedKeys)
+    return registryExpandableKeys.every((k) => expanded.has(k))
+  }, [registryExpandableKeys, manualRegistryExpandedKeys])
+
+  const expandAllRegistryRows = useCallback(() => {
+    setManualRegistryExpandedKeys(registryExpandableKeys)
+  }, [registryExpandableKeys])
+
+  const collapseAllRegistryRows = useCallback(() => {
+    setManualRegistryExpandedKeys([])
+  }, [])
+
+  const registryFoldDisabled =
+    registryLoading || groups.length === 0 || registryExpandableKeys.length === 0
 
   const resetDrafts = useCallback(() => {
     setRoleDraft({})
@@ -183,7 +397,6 @@ export default function AdminAccessPage() {
     setMemberFilterQuery('')
     setCandidateSearchQuery('')
     setSelectedCandidateKeys([])
-    setDefaultAddRole('BUSINESS_GROUP_ANALYST')
   }, [])
 
   const loadGroups = useCallback(async () => {
@@ -191,7 +404,7 @@ export default function AdminAccessPage() {
     setGroups(data)
     setGroupId((prev) => {
       if (prev != null && data.some((g) => g.id === prev)) return prev
-      return data[0]?.id ?? null
+      return null
     })
   }, [])
 
@@ -239,7 +452,11 @@ export default function AdminAccessPage() {
 
   useEffect(() => {
     const g = groups.find((x) => x.id === groupId)
-    if (!g) return
+    if (!g) {
+      setSettingsName('')
+      setSettingsDescription('')
+      return
+    }
     setSettingsName(g.name)
     setSettingsDescription(g.description ?? '')
   }, [groupId, groups])
@@ -307,7 +524,7 @@ export default function AdminAccessPage() {
         const u = users.find((x) => x.id === userId)
         return {
           userId,
-          label: previewUserFullLine(
+          label: previewUserShortLine(
             userId,
             u,
             m ? { displayName: m.displayName, username: m.username } : undefined
@@ -324,7 +541,7 @@ export default function AdminAccessPage() {
         const u = users.find((x) => x.id === m.userId)
         return {
           userId: m.userId,
-          label: previewUserFullLine(m.userId, u, {
+          label: previewUserShortLine(m.userId, u, {
             displayName: m.displayName,
             username: m.username,
           }),
@@ -341,7 +558,7 @@ export default function AdminAccessPage() {
         const role = roleDraft[pa.userId] ?? pa.role
         return {
           userId: pa.userId,
-          label: previewUserFullLine(pa.userId, u),
+          label: previewUserShortLine(pa.userId, u),
           role,
         }
       })
@@ -359,9 +576,6 @@ export default function AdminAccessPage() {
         .filter((u) => !u.globalAdmin),
     [users, displayedUserIds]
   )
-
-  const isRowPlatformAdmin = (r: DisplayRow) =>
-    r.platformAdmin ?? (users.find((x) => x.id === r.userId)?.globalAdmin ?? false)
 
   const filteredCandidates = useMemo(() => {
     const raw = candidateSearchQuery.trim().toLowerCase()
@@ -475,18 +689,27 @@ export default function AdminAccessPage() {
   const rowKey = (r: DisplayRow) => (r.membershipId > 0 ? String(r.membershipId) : `new-${r.userId}`)
 
   const applyBulkRole = (role: string) => {
+    if (role !== MEMBER_TAB_ASSIGNABLE_ROLE) return
     const keys = new Set(selectedRowKeys.map(String))
     const selected = displayRows.filter((r) => keys.has(rowKey(r)))
-    if (selected.length === 0) return
+    const eligible = selected.filter((r) => {
+      if (r.isPendingAdd) return true
+      const sm = serverMembers.find((m) => m.userId === r.userId)
+      return sm?.role !== 'BUSINESS_GROUP_OWNER'
+    })
+    if (eligible.length === 0) {
+      message.info('Designated owner rows are not changed here — use Platform → Business Groups.')
+      return
+    }
     setPendingAdds((prev) =>
       prev.map((p) => {
-        if (!selected.some((r) => r.userId === p.userId && r.isPendingAdd)) return p
+        if (!eligible.some((r) => r.userId === p.userId && r.isPendingAdd)) return p
         return { ...p, role }
       })
     )
     setRoleDraft((d) => {
       const next = { ...d }
-      for (const r of selected) {
+      for (const r of eligible) {
         if (r.isPendingAdd) {
           next[r.userId] = role
           continue
@@ -497,7 +720,7 @@ export default function AdminAccessPage() {
       }
       return next
     })
-    message.success(`Role draft updated for ${selected.length} member(s)`)
+    message.success(`Role draft updated for ${eligible.length} member(s)`)
   }
 
   const bulkRemoveSelected = () => {
@@ -546,7 +769,10 @@ export default function AdminAccessPage() {
       message.info('No new users to add (already in group or draft).')
       return
     }
-    setPendingAdds((prev) => [...prev, ...additions.map((userId) => ({ userId, role: defaultAddRole }))])
+    setPendingAdds((prev) => [
+      ...prev,
+      ...additions.map((userId) => ({ userId, role: MEMBER_TAB_ASSIGNABLE_ROLE })),
+    ])
     setSelectedCandidateKeys([])
     message.success(`Added ${additions.length} user(s) to the draft table.`)
   }
@@ -605,22 +831,7 @@ export default function AdminAccessPage() {
       title: 'Display name',
       key: 'u',
       width: 220,
-      render: (_, r) => {
-        const pa = isRowPlatformAdmin(r)
-        return (
-          <Space direction="vertical" size={4}>
-            <Space wrap size={6} align="center">
-              <span style={{ fontWeight: 500 }}>{r.displayName}</span>
-              {pa ? <Tag color="geekblue">Platform admin</Tag> : null}
-            </Space>
-            {pa ? (
-              <Text type="warning" style={{ fontSize: 11, lineHeight: 1.35 }}>
-                Group role does not limit platform-wide admin access.
-              </Text>
-            ) : null}
-          </Space>
-        )
-      },
+      render: (_, r) => <span style={{ fontWeight: 500 }}>{r.displayName}</span>,
     },
     {
       title: 'Email (notifications)',
@@ -657,21 +868,26 @@ export default function AdminAccessPage() {
       render: (_role: string, r) => {
         const effective = roleDraft[r.userId] ?? r.role
         const serverM = !r.isPendingAdd ? serverMembers.find((m) => m.userId === r.userId) : undefined
-        const pa = isRowPlatformAdmin(r)
-        const sel = (
+        const isOwnerMembership =
+          !r.isPendingAdd &&
+          (serverM?.role === 'BUSINESS_GROUP_OWNER' || effective === 'BUSINESS_GROUP_OWNER')
+        if (isOwnerMembership) {
+          return (
+            <Space direction="vertical" size={2} style={{ maxWidth: 280 }}>
+              <Text>{roleLabel('BUSINESS_GROUP_OWNER')}</Text>
+              <Text type="secondary" style={{ fontSize: 11, lineHeight: 1.45 }}>
+                Designated owner is assigned under Platform → Business Groups (not here).
+              </Text>
+            </Space>
+          )
+        }
+        return (
           <Select
             style={{ width: 240 }}
             value={effective}
             options={selectOptionsForMemberRole(serverM?.role, effective, r.isPendingAdd)}
             onChange={(v) => setRoleForUser(r.userId, v, r.isPendingAdd)}
           />
-        )
-        return pa ? (
-          <Tooltip title="Platform admins keep full platform rights; this role is for group membership scope and audit only.">
-            {sel}
-          </Tooltip>
-        ) : (
-          sel
         )
       },
     },
@@ -687,137 +903,433 @@ export default function AdminAccessPage() {
     },
   ]
 
+  const groupPickColumns: ColumnsType<GroupSummary> = [
+    {
+      title: 'Code',
+      dataIndex: 'code',
+      key: 'code',
+      width: '30%',
+      sorter: (a, b) => a.code.localeCompare(b.code),
+      render: (c: string) => <Text code>{c}</Text>,
+    },
+    {
+      title: 'Name',
+      dataIndex: 'name',
+      key: 'name',
+      width: '30%',
+      ellipsis: true,
+      sorter: (a, b) => a.name.localeCompare(b.name),
+    },
+    {
+      title: 'Owner',
+      key: 'owner',
+      width: '40%',
+      ellipsis: true,
+      sorter: (a, b) => (a.ownerDisplayName ?? '').localeCompare(b.ownerDisplayName ?? ''),
+      render: (_, g) =>
+        g.ownerDisplayName ? (
+          <span>
+            {g.ownerDisplayName}
+            {g.ownerUserId != null ? (
+              <Text type="secondary" style={{ marginLeft: 8 }} code>
+                #{g.ownerUserId}
+              </Text>
+            ) : null}
+          </span>
+        ) : (
+          <Text type="secondary">{EM_DASH}</Text>
+        ),
+    },
+  ]
+
+  const registryPreviewParentColumns: ColumnsType<RegistryPreviewRow> = useMemo(
+    () => [
+      {
+        title: 'Business group',
+        key: 'bg',
+        width: '18%',
+        ellipsis: true,
+        render: (_, r) => (
+          <Text type="secondary" style={{ fontSize: 12 }}>
+            {r.domain.businessGroupName}
+          </Text>
+        ),
+      },
+      {
+        title: 'Group owner',
+        key: 'bgOwner',
+        width: '18%',
+        ellipsis: true,
+        sorter: (a, b) => {
+          const ga = groups.find((x) => x.id === a.domain.businessGroupId)
+          const gb = groups.find((x) => x.id === b.domain.businessGroupId)
+          return (ga?.ownerDisplayName ?? '').localeCompare(gb?.ownerDisplayName ?? '')
+        },
+        render: (_, r) => {
+          const g = groups.find((x) => x.id === r.domain.businessGroupId)
+          return g?.ownerDisplayName ? (
+            <span style={{ fontSize: 12 }}>
+              {g.ownerDisplayName}
+              {g.ownerUserId != null ? (
+                <Text type="secondary" style={{ marginLeft: 8 }} code>
+                  #{g.ownerUserId}
+                </Text>
+              ) : null}
+            </span>
+          ) : (
+            <Text type="secondary" style={{ fontSize: 12 }}>
+              {EM_DASH}
+            </Text>
+          )
+        },
+      },
+      {
+        title: 'Domain',
+        key: 'domain',
+        ellipsis: true,
+        render: (_, r) => r.domain.name,
+      },
+      {
+        title: 'Domain description',
+        key: 'description',
+        ellipsis: true,
+        render: (_, r) => (
+          <Text type="secondary" style={{ fontSize: 12 }}>
+            {r.domain.description?.trim() ? r.domain.description : EM_DASH}
+          </Text>
+        ),
+      },
+    ],
+    [groups],
+  )
+
+  const registrySubModuleNestedColumns: ColumnsType<RegistrySubModuleFlatRow> = [
+    {
+      title: 'Module',
+      dataIndex: 'name',
+      key: 'name',
+      ellipsis: true,
+    },
+    {
+      title: 'Module description',
+      dataIndex: 'description',
+      key: 'description',
+      ellipsis: true,
+      render: (d: string | null | undefined) => (
+        <Text type="secondary" style={{ fontSize: 12 }}>
+          {d?.trim() ? d : EM_DASH}
+        </Text>
+      ),
+    },
+  ]
+
+  const registryPreviewSubCount = useMemo(() => {
+    if (!registrySearchActive) return registrySubRows.length
+    return registryPreviewRows.reduce((n, r) => n + r.visibleSubs.length, 0)
+  }, [registrySearchActive, registryPreviewRows, registrySubRows.length])
+
+  const onRegistryExpandedRowsChange = useCallback(
+    (keys: readonly Key[]) => {
+      if (registrySearchActive) return
+      setManualRegistryExpandedKeys(keys.map((k) => String(k)))
+    },
+    [registrySearchActive],
+  )
+
   return (
     <Space direction="vertical" size="large" style={{ width: '100%' }}>
       <div>
         <Title level={4} style={{ color: '#fff', marginBottom: 8 }}>
-          Business group management
+          Information Management
         </Title>
         <Text type="secondary">
-          Choose a group, then open <Text strong>Group profile</Text> (platform admins) or{' '}
-          <Text strong>Members &amp; roles</Text> (group owners / operators). This list only{' '}
-          <Text strong>elevated</Text> roles (Owner / Analyst); everyone has default view access without a row. Member
-          edits stay draft until <Text strong>Save</Text>. Accounts live under <Text strong>Platform administration</Text>.
+          The registry preview defaults to <Text strong>all</Text> business groups. Click a group on the left to narrow
+          the preview (click again or Clear to go back). Expand a domain to see sub-modules. Edit stable codes in{' '}
+          <Text strong>Domains &amp; sub-modules</Text>. Member changes apply when you click <Text strong>Save</Text>.
         </Text>
       </div>
 
-      <Space direction="vertical" size={6} style={{ width: '100%' }}>
-        <Space align="center" size={12} style={{ width: '100%' }}>
-          <Text
+      <div className="interaction-panel" role="region" aria-label="Business groups and registry preview">
+        <div
+          style={{
+            display: 'grid',
+            gridTemplateColumns: 'minmax(0, 3fr) minmax(0, 7fr)',
+            columnGap: 24,
+            rowGap: 12,
+            alignItems: 'start',
+            width: '100%',
+          }}
+        >
+          {/* Row 1: section titles — minHeight keeps left/right headers aligned */}
+          <div
             style={{
-              whiteSpace: 'nowrap',
-              fontSize: 16,
-              fontWeight: 800,
-              letterSpacing: '0.04em',
-              color: 'rgba(255,255,255,0.95)',
+              minWidth: 0,
+              minHeight: 40,
+              display: 'flex',
+              flexWrap: 'wrap',
+              justifyContent: 'space-between',
+              alignItems: 'center',
+              gap: 8,
             }}
           >
-            SELECT BUSINESS GROUP
+            <Text strong style={{ fontSize: 15 }}>
+              Business groups
+            </Text>
+            <Space size={8} wrap align="center">
+              {groupId != null ? (
+                <Button size="small" type="link" onClick={() => setGroupId(null)} style={{ padding: '0 4px' }}>
+                  Clear selection
+                </Button>
+              ) : null}
+              <Text type="secondary" style={{ fontSize: 12 }}>
+                {filteredGroupsForPicker.length} of {groups.length}
+                {selectedGroup ? (
+                  <>
+                    {' · '}
+                    Filter preview: <Text code>{selectedGroup.code}</Text>
+                  </>
+                ) : (
+                  <> · Preview: all groups</>
+                )}
+              </Text>
+            </Space>
+          </div>
+          <div
+            style={{
+              minWidth: 0,
+              minHeight: 40,
+              display: 'flex',
+              flexWrap: 'wrap',
+              justifyContent: 'space-between',
+              alignItems: 'center',
+              gap: 8,
+            }}
+          >
+            <Text strong style={{ fontSize: 15 }}>
+              Domains &amp; sub-modules
+            </Text>
+            <Space size={8} wrap>
+              <Button
+                size="small"
+                type="default"
+                disabled={registryFoldDisabled || registrySearchActive || registryAllExpandedManual}
+                onClick={expandAllRegistryRows}
+                title={
+                  registrySearchActive
+                    ? 'Clear filters above to control rows manually; search mode expands all matches.'
+                    : undefined
+                }
+              >
+                Expand all
+              </Button>
+              <Button
+                size="small"
+                type="default"
+                disabled={
+                  registryFoldDisabled || registrySearchActive || manualRegistryExpandedKeys.length === 0
+                }
+                onClick={collapseAllRegistryRows}
+                title={
+                  registrySearchActive
+                    ? 'Clear filters above to control rows manually; search mode expands all matches.'
+                    : undefined
+                }
+              >
+                Collapse all
+              </Button>
+            </Space>
+          </div>
+
+          {/* Row 2: filters — same label line height as right columns */}
+          <div style={{ minWidth: 0, width: '100%' }}>
+            <Text type="secondary" style={{ display: 'block', marginBottom: 4, fontSize: 11, lineHeight: '14px' }}>
+              Search groups
+            </Text>
+            <Input
+              allowClear
+              placeholder="Code, name, owner, or id (space = all terms)"
+              value={groupListQuery}
+              onChange={(e) => setGroupListQuery(e.target.value)}
+              style={{ width: '100%' }}
+            />
+          </div>
+          <div
+            style={{
+              display: 'grid',
+              gridTemplateColumns: 'repeat(3, minmax(0, 1fr))',
+              gap: 12,
+              width: '100%',
+              minWidth: 0,
+            }}
+          >
+            <div style={{ minWidth: 0 }}>
+              <Text type="secondary" style={{ display: 'block', marginBottom: 4, fontSize: 11, lineHeight: '14px' }}>
+                Business Group
+              </Text>
+              <Input
+                allowClear
+                placeholder="Group name or code"
+                value={registryFilterBusiness}
+                onChange={(e) => setRegistryFilterBusiness(e.target.value)}
+                disabled={groups.length === 0}
+              />
+            </div>
+            <div style={{ minWidth: 0 }}>
+              <Text type="secondary" style={{ display: 'block', marginBottom: 4, fontSize: 11, lineHeight: '14px' }}>
+                Domain
+              </Text>
+              <Input
+                allowClear
+                placeholder="Domain / module text"
+                value={registryFilterDomain}
+                onChange={(e) => setRegistryFilterDomain(e.target.value)}
+                disabled={groups.length === 0}
+              />
+            </div>
+            <div style={{ minWidth: 0 }}>
+              <Text type="secondary" style={{ display: 'block', marginBottom: 4, fontSize: 11, lineHeight: '14px' }}>
+                Owner
+              </Text>
+              <Input
+                allowClear
+                placeholder="Group owner name or id"
+                value={registryFilterOwner}
+                onChange={(e) => setRegistryFilterOwner(e.target.value)}
+                disabled={groups.length === 0}
+              />
+            </div>
+          </div>
+
+          {/* Row 3: tables + footnotes */}
+          <div style={{ minWidth: 0, width: '100%' }}>
+            <Space direction="vertical" size="small" style={{ width: '100%' }}>
+              <Table<GroupSummary>
+                rowKey={(g) => String(g.id)}
+                size="small"
+                pagination={false}
+                columns={groupPickColumns}
+                dataSource={filteredGroupsForPicker}
+                tableLayout="fixed"
+                scroll={{ x: 'max-content' }}
+                locale={{
+                  emptyText: groups.length === 0 ? 'No business groups' : 'No rows match filter',
+                }}
+                onRow={(record) => ({
+                  onClick: () => setGroupId((prev) => (prev === record.id ? null : record.id)),
+                  style: {
+                    cursor: 'pointer',
+                    background: groupId === record.id ? 'rgba(139, 127, 255, 0.12)' : undefined,
+                  },
+                })}
+              />
+              {groups.length > 0 && groupId == null ? (
+                <Text type="secondary" style={{ fontSize: 12 }}>
+                  Click a row to filter the registry preview and enable the tabs below; click the same row again to show
+                  all groups again.
+                </Text>
+              ) : null}
+              {selectedGroup != null && !filteredGroupsForPicker.some((g) => g.id === selectedGroup.id) ? (
+                <Text type="warning" style={{ fontSize: 12 }}>
+                  The selected group is hidden by the filter. Clear the search to see its row.
+                </Text>
+              ) : null}
+            </Space>
+          </div>
+          <div style={{ minWidth: 0, width: '100%' }}>
+            <Space direction="vertical" size="small" style={{ width: '100%' }}>
+              <Table<RegistryPreviewRow>
+                rowKey={(r) => r.key}
+                size="small"
+                pagination={false}
+                loading={registryLoading}
+                columns={registryPreviewParentColumns}
+                dataSource={registryPreviewRows}
+                scroll={{ x: 'max-content' }}
+                tableLayout="fixed"
+                expandable={{
+                  expandedRowKeys: registryExpandedRowKeys,
+                  onExpandedRowsChange: onRegistryExpandedRowsChange,
+                  rowExpandable: (r) => r.visibleSubs.length > 0,
+                  expandedRowRender: (r) => (
+                    <Table<RegistrySubModuleFlatRow>
+                      rowKey={(s) => String(s.id)}
+                      size="small"
+                      pagination={false}
+                      showHeader
+                      columns={registrySubModuleNestedColumns}
+                      dataSource={r.visibleSubs}
+                      tableLayout="fixed"
+                      scroll={{ x: 'max-content' }}
+                      locale={{ emptyText: 'No modules' }}
+                    />
+                  ),
+                }}
+                locale={{
+                  emptyText: registryLoading
+                    ? 'Loading…'
+                    : groups.length === 0
+                      ? 'No business groups'
+                      : 'No domains',
+                }}
+              />
+              <Text type="secondary" style={{ fontSize: 11 }}>
+                {registryPreviewRows.length} domain(s) · {registryPreviewSubCount} sub-module row(s)
+                {registryDomainRows.length > 0
+                  ? ` (loaded: ${registryDomainRows.length} domains / ${registrySubRows.length} sub-modules)`
+                  : ''}
+              </Text>
+            </Space>
+          </div>
+        </div>
+      </div>
+
+      <Space direction="vertical" size="middle" style={{ width: '100%' }}>
+        <div
+          style={{
+            maxWidth: 720,
+            width: '100%',
+            padding: '12px 16px',
+            borderRadius: 10,
+            border: '1px solid rgba(255,255,255,0.08)',
+            background: 'rgba(255,255,255,0.03)',
+          }}
+        >
+          <Text type="secondary" style={{ display: 'block', marginBottom: 4, fontWeight: 600 }}>
+            Business group
+          </Text>
+          <Text type="secondary" style={{ display: 'block', marginBottom: 10, fontSize: 12 }}>
+            Same selection as the table on the left. Applies to Group Profile, Members &amp; Roles, and Domains &amp;
+            sub-modules.
           </Text>
           <Select
-            size="large"
-            style={{
-              minWidth: 420,
-              width: '100%',
-              flex: 1,
-              fontSize: 15,
-              fontWeight: 600,
-            }}
-            placeholder="Search by name, code, owner, creator…"
+            style={{ width: '100%', maxWidth: 520 }}
+            placeholder="Select a business group"
+            allowClear
             value={groupId ?? undefined}
-            onChange={(v) => setGroupId(v)}
+            onChange={(v) => setGroupId(v ?? null)}
+            disabled={groups.length === 0}
             showSearch
             optionFilterProp="label"
-            listHeight={360}
-            popupMatchSelectWidth
             options={groups.map((g) => ({
               value: g.id,
-              label: [
-                `${g.name} (${g.code})`,
-                g.ownerDisplayName ? `Owner: ${g.ownerDisplayName}` : null,
-                g.createdByDisplayName ? `Created by: ${g.createdByDisplayName}` : null,
-              ]
-                .filter(Boolean)
-                .join(' · '),
+              label: `${g.code} — ${g.name}`,
             }))}
-            optionRender={(ori) => {
-              const id = Number(ori.value)
-              const g = groups.find((x) => x.id === id)
-              if (!g) return <span>{String(ori.label ?? '')}</span>
-              return (
-                <div style={{ padding: '10px 6px', lineHeight: 1.35 }}>
-                  <div style={{ fontWeight: 800, fontSize: 15, letterSpacing: '0.01em' }}>{g.name}</div>
-                  <div style={{ marginTop: 6, fontSize: 13, fontWeight: 500, opacity: 0.92 }}>
-                    <Text code style={{ fontSize: 13 }}>
-                      {g.code}
-                    </Text>
-                    {g.ownerDisplayName ? (
-                      <span style={{ marginLeft: 10 }}>
-                        <Text type="secondary" style={{ fontSize: 12 }}>
-                          Owner
-                        </Text>{' '}
-                        <Text strong style={{ fontSize: 13 }}>
-                          {g.ownerDisplayName}
-                        </Text>
-                      </span>
-                    ) : null}
-                    {g.createdByDisplayName ? (
-                      <span style={{ marginLeft: 10 }}>
-                        <Text type="secondary" style={{ fontSize: 12 }}>
-                          Created by
-                        </Text>{' '}
-                        <Text style={{ fontSize: 13 }}>{g.createdByDisplayName}</Text>
-                      </span>
-                    ) : null}
-                  </div>
-                </div>
-              )
-            }}
-            filterOption={(input, option) => {
-              const q = input.trim().toLowerCase()
-              if (!q) return true
-              const label = String(option?.label ?? '').toLowerCase()
-              return q.split(/\s+/).every((t) => label.includes(t))
-            }}
           />
-        </Space>
-        <Text type="secondary" style={{ fontSize: 12 }}>
-          {selectedGroup ? (
-            <>
-              Selected: <Text strong>{selectedGroup.name}</Text>{' '}
-              <Text code style={{ fontSize: 12 }}>
-                {selectedGroup.code}
-              </Text>
-              {selectedGroup.ownerDisplayName ? <> · Owner: {selectedGroup.ownerDisplayName}</> : null}
-            </>
-          ) : groups.length > 0 ? (
-            <>Available: {groups.length} group(s)</>
-          ) : (
-            <>No groups available</>
-          )}
-        </Text>
-      </Space>
-
-      <Tabs
-        size="large"
-        tabBarGutter={28}
-        tabBarStyle={{ marginBottom: 4 }}
-        activeKey={accessTab}
-        onChange={(k) => setAccessTab(k as 'settings' | 'members')}
-        items={[
+        </div>
+        <Tabs
+          size="large"
+          tabBarGutter={28}
+          tabBarStyle={{ marginBottom: 4 }}
+          activeKey={accessTab}
+          onChange={(k) => setAccessTab(k as 'settings' | 'members' | 'registry')}
+          items={[
           {
             key: 'settings',
             label: (
-              <span style={{ fontSize: 15, fontWeight: 800, letterSpacing: '0.02em' }}>Group profile</span>
+              <span style={{ fontSize: 15, fontWeight: 800, letterSpacing: '0.02em' }}>Group Profile</span>
             ),
             children: (
               <Space direction="vertical" size="middle" style={{ width: '100%' }}>
-                <Alert
-                  type="info"
-                  showIcon
-                  message="Group profile (display only)"
-                  description="Edit display name and description here. Designated owner and creating or removing business groups are handled in a separate platform-admin area (not this page). Group operators use Members & roles for membership."
-                />
                 <Card styles={{ title: { color: 'rgba(255,255,255,0.85)' } }} title="Group details">
                   <Space direction="vertical" size="middle" style={{ maxWidth: 560, width: '100%' }}>
                     <div>
@@ -859,13 +1371,15 @@ export default function AdminAccessPage() {
                           </Text>
                         ) : null}
                       </div>
-                      <Text type="secondary" style={{ display: 'block', marginTop: 6, fontSize: 12 }}>
-                        Changed only via platform admin business-group management (separate from this tab).
-                      </Text>
                     </div>
-                    {selectedGroup?.createdByDisplayName ? (
-                      <Text type="secondary">Recorded creator: {selectedGroup.createdByDisplayName}</Text>
-                    ) : null}
+                    <div>
+                      <Text type="secondary">Last updated (UTC)</Text>
+                      <div>
+                        <Text code style={{ fontSize: 13 }}>
+                          {formatUtcLabel(selectedGroup?.updatedAt)}
+                        </Text>
+                      </div>
+                    </div>
                     <Button
                       type="primary"
                       disabled={groupId == null || !settingsDirty}
@@ -882,16 +1396,10 @@ export default function AdminAccessPage() {
           {
             key: 'members',
             label: (
-              <span style={{ fontSize: 15, fontWeight: 800, letterSpacing: '0.02em' }}>Members & roles</span>
+              <span style={{ fontSize: 15, fontWeight: 800, letterSpacing: '0.02em' }}>Members &amp; Roles</span>
             ),
             children: (
               <Space direction="vertical" size="large" style={{ width: '100%' }}>
-                <Alert
-                  type="info"
-                  showIcon
-                  message="Elevated membership only"
-                  description="List people who need Owner or Analyst in this business group. Default view access does not use a row here. Platform admins always keep global rights."
-                />
         <Space style={{ marginBottom: 12 }} wrap>
           <Button type="primary" disabled={!isDirty || groupId == null} loading={saving} onClick={() => void onSave()}>
             Save
@@ -981,9 +1489,9 @@ export default function AdminAccessPage() {
             <Text type="secondary">Bulk for selected rows:</Text>
             <Select
               key={bulkRoleKey}
-              placeholder="Set role…"
+              placeholder="Set role to Analyst…"
               style={{ width: 220 }}
-              options={ELEVATED_GROUP_ROLES.map((x) => ({ value: x.value, label: x.label }))}
+              options={MEMBER_TAB_ROLE_OPTIONS_ANALYST}
               disabled={selectedRowKeys.length === 0 || groupId == null}
               onSelect={(role: string) => {
                 applyBulkRole(role)
@@ -1019,16 +1527,9 @@ export default function AdminAccessPage() {
         >
           <Space direction="vertical" size="middle" style={{ width: '100%' }}>
             <Text type="secondary">
-              Search users who are not in this group yet, tick one or more rows, choose an elevated role (Owner or
-              Analyst), then add them as draft members. Default view does not require a membership row. Adjust roles in
-              the table above before Save.
+              Search for users, select rows, then add as <Text strong>Business Group Analyst</Text> (draft). Use Save
+              to apply. Designated owner is set under <Text strong>Platform → Business Groups</Text>, not here.
             </Text>
-            <Alert
-              type="info"
-              showIcon
-              message="Platform admins are not in this list"
-              description="Users with platform admin are outside group membership controls here—they have global access and are not added through this batch picker."
-            />
             <Space wrap align="center">
               <Input
                 allowClear
@@ -1040,14 +1541,10 @@ export default function AdminAccessPage() {
               <Text type="secondary">
                 {filteredCandidates.length} match · {availableCandidates.length} available
               </Text>
-              <Text type="secondary">Default role:</Text>
-              <Select
-                value={defaultAddRole}
-                onChange={setDefaultAddRole}
-                options={ELEVATED_GROUP_ROLES.map((x) => ({ value: x.value, label: x.label }))}
-                style={{ width: 220 }}
-                disabled={groupId == null}
-              />
+              <Text type="secondary">Adds as:</Text>
+              <Text code style={{ fontSize: 13 }}>
+                {MEMBER_TAB_ROLE_OPTIONS_ANALYST[0].label}
+              </Text>
               <Button
                 type="primary"
                 disabled={groupId == null || selectedCandidateKeys.length === 0}
@@ -1074,8 +1571,18 @@ export default function AdminAccessPage() {
               </Space>
             ),
           },
-        ]}
-      />
+          {
+            key: 'registry',
+            label: (
+              <span style={{ fontSize: 15, fontWeight: 800, letterSpacing: '0.02em' }}>
+                Domains &amp; sub-modules
+              </span>
+            ),
+            children: <GroupRegistryTab groupId={groupId} />,
+          },
+          ]}
+        />
+      </Space>
     </Space>
   )
 }

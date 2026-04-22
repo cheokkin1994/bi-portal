@@ -41,20 +41,20 @@
 
 ## 實作備註（已落地：群組內角色分配）
 
-- **資料表**：`business_groups`（含 **`created_by_user_id`**、**`owner_user_id`**，皆 FK `app_users`）、`app_users`、`group_memberships`。以上在 **`V2__access_groups_users_memberships.sql`** 內一次建立並種子回填。
+- **資料表**：`business_groups`（**`owner_user_id`** FK `app_users`；無建立者欄位）、`app_users`、`group_memberships`。基底結構在 **`V2__access.sql`**。
 - **REST（開發期未接登入，請勿暴露公網）**  
   - `GET /api/access/groups`、`GET /api/access/users`、`POST /api/access/users`（body 可含選填 `email`，供通知／目錄對齊）  
   - `PUT /api/access/groups/{groupId}/profile` body `{"name":"…","description":"…"}`（僅群組顯示名稱／說明；**`owner_user_id`** 由日後**平台管理員專用**的 Business Group 管理入口維護，不在此 API 修改）  
   - `GET /api/access/groups/{groupId}/members`  
-  - `PUT /api/access/groups/{groupId}/members` body `{"userId":1,"role":"BUSINESS_GROUP_ANALYST"}`（**不可** `VIEWER`：預設皆可 View，群組內只存 **Owner / Analyst** 等需明確授予的角色；`V3__remove_viewer_group_memberships.sql` 會清掉舊的 `VIEWER` 列）  
+  - `PUT /api/access/groups/{groupId}/members` body `{"userId":1,"role":"BUSINESS_GROUP_ANALYST"}`（**不可** `VIEWER`：預設皆可 View，群組內只存 **Owner / Analyst** 等需明確授予的角色）  
   - `DELETE /api/access/groups/{groupId}/members/{userId}`
   - **平台管理（預期僅 platform admin；目前未接登入）**  
     - `PUT /api/access/users/{userId}` body `{"displayName":"…","email":null,"globalAdmin":false}`  
-    - `POST /api/access/groups` body `{"code":"…","name":"…","description":null,"ownerUserId":null,"createdByUserId":null}`（`code` 唯一、建立後不可改）  
+    - `POST /api/access/groups` body `{"code":"…","name":"…","description":null,"ownerUserId":…}`（`code` 唯一、建立後不可改）  
     - `PUT /api/access/groups/{groupId}/platform` body `{"name":"…","description":null,"ownerUserId":null}`（名稱／說明／指定 owner）  
     - `DELETE /api/access/groups/{groupId}`（刪除群組及其成員關聯）
 - **稽核（Audit events）**
-  - 目前已落地最小事件表：`audit_events`（`V4__audit_events.sql`）
+  - 目前已落地最小事件表：`audit_events`（`V3__audit.sql`）
   - 寫入範圍：建立/更新/刪除 Business Group、建立/更新 User、群組成員 upsert/remove、Group profile 更新
   - 尚未接登入前，操作者欄位可先留空；或在開發期用 request header 模擬：
     - `X-Actor: Alice Admin`
@@ -82,9 +82,9 @@
 
 | 矩陣中的名稱 | 目前程式／庫表 | 缺口 |
 |--------------|----------------|------|
-| Business Terms | `glossary_terms` | 已有；需掛 **scope**（屬於哪個 Group/Domain/Module） |
-| Business Module | `sub_module`（字串）或未來獨立實體 | 若只要篩選可先沿用欄位；要「管到模組」建議獨立表 |
-| Business Domain | `business_domain`（字串）或未來獨立實體 | 同上 |
-| Business Group | `business_groups` | Domain 掛載關係可後續建模 |
+| Business Terms | `glossary_terms` | **FK**：`business_group_id`（必填）、`domain_id`（必填）、`sub_module_id`（可空）→ 對應 registry |
+| Business Module | `business_group_sub_modules` | 指標可選掛 `sub_module_id` |
+| Business Domain | `business_group_domains` | 指標必填掛 `domain_id` |
+| Business Group | `business_groups` | 指標必填掛 `business_group_id` |
 
 權限判定時需要知道：**當前使用者在當前 Business Group 下的角色**（同一人在不同 Group 可否不同角色，由產品決定；常見為「每 Group 一個角色」）。

@@ -20,3 +20,25 @@ body {
 #root {
   min-height: 100vh;
 }
+
+/* Emphasize primary controls (e.g. business group picker) without fighting Ant Design tokens */
+.interaction-panel {
+  width: 100%;
+  padding: 16px 18px;
+  border-radius: 12px;
+  background:
+    linear-gradient(145deg, rgba(35, 42, 72, 0.92) 0%, rgba(22, 28, 52, 0.88) 100%);
+  border: 1px solid rgba(139, 127, 255, 0.32);
+  border-left: 4px solid rgba(139, 127, 255, 0.75);
+  box-shadow:
+    0 10px 36px rgba(0, 0, 0, 0.35),
+    inset 0 1px 0 rgba(255, 255, 255, 0.06);
+}
+
+.interaction-panel:focus-within {
+  border-color: rgba(139, 127, 255, 0.45);
+  box-shadow:
+    0 10px 40px rgba(0, 0, 0, 0.4),
+    0 0 0 1px rgba(139, 127, 255, 0.18),
+    inset 0 1px 0 rgba(255, 255, 255, 0.07);
+}

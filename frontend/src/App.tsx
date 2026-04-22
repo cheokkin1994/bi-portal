@@ -10,7 +10,6 @@ import {
   Space,
   Table,
   Tag,
-  Tooltip,
   Typography,
   theme,
 } from 'antd'
@@ -18,6 +17,7 @@ import type { TableProps } from 'antd'
 import zhTW from 'antd/locale/zh_TW'
 import AdminAccessPage from './AdminAccessPage'
 import AdminUsersPage from './AdminUsersPage'
+import { formatUtcLabel } from './formatUtc'
 
 /** Dev: always on. Production: set `VITE_SHOW_PLATFORM_ADMIN=true` to show (until real auth gates this). */
 function isPlatformAdminNavVisible(): boolean {
@@ -43,14 +43,22 @@ type GlossaryTermRow = {
   id: number
   name: string
   englishName: string
-  businessDomain: string
-  subModule?: string
+  businessGroupId: number
+  businessGroupCode: string
+  businessGroupName: string
+  domainId: number
+  domainCode: string
+  domainName: string
+  subModuleId: number | null
+  subModuleCode: string | null
+  subModuleName: string | null
   owner: string
   description?: string
   formula?: string
   sqlInfo?: string
   status: string
   approvalStatus: string
+  createdAt?: string
   updatedAt: string
 }
 
@@ -65,10 +73,12 @@ type PageResponse<T> = {
 const SORT_FIELDS = [
   'id',
   'name',
+  'businessGroupCode',
   'businessDomain',
   'subModule',
   'owner',
   'status',
+  'createdAt',
   'updatedAt',
 ] as const
 
@@ -248,7 +258,6 @@ export default function App() {
       if (t) params.append('status', t)
     }
     try {
-      console.log('query:', params.toString())
       const data = await fetchTerms(params)
       setRows(data.data ?? [])
       setTotal(data.total ?? 0)
@@ -286,10 +295,29 @@ export default function App() {
       ),
     },
     {
-      title: 'Business domain',
-      dataIndex: 'businessDomain',
+      title: 'Business group',
+      dataIndex: 'businessGroupCode',
+      key: 'businessGroupCode',
+      minWidth: 110,
+      ellipsis: true,
+      sorter: true,
+      sortOrder:
+        sortBy === 'businessGroupCode'
+          ? sortOrder === 'asc'
+            ? 'ascend'
+            : 'descend'
+          : null,
+      render: (code: string, r) => (
+        <span title={r.businessGroupName}>
+          <Text code>{code}</Text>
+        </span>
+      ),
+    },
+    {
+      title: 'Domain',
+      dataIndex: 'domainCode',
       key: 'businessDomain',
-      minWidth: 120,
+      minWidth: 140,
       ellipsis: true,
       sorter: true,
       sortOrder:
@@ -298,16 +326,38 @@ export default function App() {
             ? 'ascend'
             : 'descend'
           : null,
+      render: (_: string, r) => (
+        <span>
+          <Text>{r.domainName}</Text>
+          <div style={{ marginTop: 2, fontSize: 11, color: 'rgba(183,192,223,0.75)' }}>
+            <Text code style={{ fontSize: 11 }}>
+              {r.domainCode}
+            </Text>
+          </div>
+        </span>
+      ),
     },
     {
       title: 'Sub-module',
-      dataIndex: 'subModule',
       key: 'subModule',
       minWidth: 140,
       ellipsis: true,
       sorter: true,
       sortOrder:
         sortBy === 'subModule' ? (sortOrder === 'asc' ? 'ascend' : 'descend') : null,
+      render: (_: unknown, r) =>
+        r.subModuleCode ? (
+          <span title={r.subModuleName ?? r.subModuleCode}>
+            <Text>{r.subModuleName}</Text>
+            <div style={{ marginTop: 2, fontSize: 11, color: 'rgba(183,192,223,0.75)' }}>
+              <Text code style={{ fontSize: 11 }}>
+                {r.subModuleCode}
+              </Text>
+            </div>
+          </span>
+        ) : (
+          <Text type="secondary">—</Text>
+        ),
     },
     {
       title: 'Owner',
@@ -366,6 +416,20 @@ export default function App() {
       render: (v: string) => approvalTag(v),
     },
     {
+      title: 'Created',
+      dataIndex: 'createdAt',
+      key: 'createdAt',
+      width: 200,
+      sorter: true,
+      sortOrder:
+        sortBy === 'createdAt'
+          ? sortOrder === 'asc'
+            ? 'ascend'
+            : 'descend'
+          : null,
+      render: (v: string | undefined) => formatUtcLabel(v),
+    },
+    {
       title: 'Updated',
       dataIndex: 'updatedAt',
       key: 'updatedAt',
@@ -377,6 +441,7 @@ export default function App() {
             ? 'ascend'
             : 'descend'
           : null,
+      render: (v: string) => formatUtcLabel(v),
     },
   ]
 
@@ -471,8 +536,8 @@ export default function App() {
             {appView === 'glossary'
               ? 'Business Glossary'
               : appView === 'accessGroups'
-                ? 'Business Group Management'
-                : 'Platform administration'}
+                ? 'Business Group'
+                : 'Admin'}
           </Title>
           <Space wrap>
             <Button
@@ -488,14 +553,12 @@ export default function App() {
               Business Group Management
             </Button>
             {showPlatformAdminNav ? (
-              <Tooltip title="User accounts and platform admin (global_admin). Intended for platform administrators only; gate with login later.">
-                <Button
-                  type={appView === 'platformUsers' ? 'primary' : 'default'}
-                  onClick={() => navigate(PATH_PLATFORM)}
-                >
-                  Platform administration
-                </Button>
-              </Tooltip>
+              <Button
+                type={appView === 'platformUsers' ? 'primary' : 'default'}
+                onClick={() => navigate(PATH_PLATFORM)}
+              >
+                Platform administration
+              </Button>
             ) : null}
           </Space>
         </Header>
@@ -547,7 +610,7 @@ export default function App() {
               <Space wrap style={{ width: '100%', justifyContent: 'space-between' }}>
                 <Space.Compact style={{ maxWidth: 480, width: '100%' }}>
                   <Input
-                    placeholder="Search term name, business domain, owner…"
+                    placeholder="Search term name, description, formula…"
                     value={qInput}
                     onChange={(e) => setQInput(e.target.value)}
                     onPressEnter={() => {
@@ -557,15 +620,13 @@ export default function App() {
                     allowClear
                   />
                 </Space.Compact>
-                <Text type="secondary">API: same origin / proxy to :8080</Text>
               </Space>
-
               <Space wrap style={{ width: '100%', justifyContent: 'space-between' }}>
                 <Space wrap>
                   <Select
                     mode="multiple"
                     style={{ minWidth: 240, maxWidth: 320 }}
-                    placeholder="All domains"
+                    placeholder="Domain codes (e.g. FIN, RISK)"
                     value={businessDomainDraft}
                     allowClear
                     showSearch

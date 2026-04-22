@@ -14,8 +14,7 @@ public interface BusinessGroupRepository extends JpaRepository<BusinessGroup, Lo
 
     @Query("""
             select distinct g from BusinessGroup g
-            left join fetch g.createdBy
             left join fetch g.owner
             """)
-    List<BusinessGroup> findAllWithCreatedByAndOwner();
+    List<BusinessGroup> findAllWithOwner();
 }

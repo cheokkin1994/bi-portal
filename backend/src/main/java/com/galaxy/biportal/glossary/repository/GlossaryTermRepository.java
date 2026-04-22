@@ -2,47 +2,57 @@ package com.galaxy.biportal.glossary.repository;
 
 import com.galaxy.biportal.glossary.domain.GlossaryTerm;
 import java.util.List;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.Pageable;
+import org.springframework.data.jpa.domain.Specification;
+import org.springframework.data.jpa.repository.EntityGraph;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.JpaSpecificationExecutor;
 import org.springframework.data.jpa.repository.Query;
-import org.springframework.data.domain.Pageable;
 import org.springframework.data.repository.query.Param;
 
 public interface GlossaryTermRepository extends JpaRepository<GlossaryTerm, Long>, JpaSpecificationExecutor<GlossaryTerm> {
 
-    @Query("""
-            select distinct g.businessDomain
-            from GlossaryTerm g
-            where g.businessDomain is not null and g.businessDomain <> ''
-            order by g.businessDomain
-            """)
-    List<String> findDistinctBusinessDomains(Pageable pageable);
+    @EntityGraph(attributePaths = {"businessGroup", "domain", "subModule"})
+    Page<GlossaryTerm> findAll(Specification<GlossaryTerm> spec, Pageable pageable);
 
     @Query("""
-            select distinct g.businessDomain
+            select distinct d.code
             from GlossaryTerm g
-            where g.businessDomain is not null and g.businessDomain <> ''
-              and (:q is null or :q = '' or lower(g.businessDomain) like concat('%', lower(:q), '%'))
-            order by g.businessDomain
+            join g.domain d
+            order by d.code
             """)
-    List<String> searchBusinessDomains(@Param("q") String q, Pageable pageable);
+    List<String> findDistinctDomainCodes(Pageable pageable);
 
     @Query("""
-            select distinct g.subModule
+            select distinct d.code
             from GlossaryTerm g
-            where g.subModule is not null and g.subModule <> ''
-            order by g.subModule
+            join g.domain d
+            where (:q is null or :q = '' or lower(d.code) like concat('%', lower(:q), '%')
+                or lower(d.name) like concat('%', lower(:q), '%'))
+            order by d.code
             """)
-    List<String> findDistinctSubModules(Pageable pageable);
+    List<String> searchDomainCodes(@Param("q") String q, Pageable pageable);
 
     @Query("""
-            select distinct g.subModule
+            select distinct s.code
             from GlossaryTerm g
-            where g.subModule is not null and g.subModule <> ''
-              and (:q is null or :q = '' or lower(g.subModule) like concat('%', lower(:q), '%'))
-            order by g.subModule
+            join g.subModule s
+            where s is not null
+            order by s.code
             """)
-    List<String> searchSubModules(@Param("q") String q, Pageable pageable);
+    List<String> findDistinctSubModuleCodes(Pageable pageable);
+
+    @Query("""
+            select distinct s.code
+            from GlossaryTerm g
+            join g.subModule s
+            where s is not null
+              and (:q is null or :q = '' or lower(s.code) like concat('%', lower(:q), '%')
+                or lower(s.name) like concat('%', lower(:q), '%'))
+            order by s.code
+            """)
+    List<String> searchSubModuleCodes(@Param("q") String q, Pageable pageable);
 
     @Query("""
             select distinct g.owner

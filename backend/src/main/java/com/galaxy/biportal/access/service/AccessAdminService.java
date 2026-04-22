@@ -21,6 +21,8 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -28,6 +30,8 @@ import org.springframework.web.server.ResponseStatusException;
 
 @Service
 public class AccessAdminService {
+
+    private static final Logger log = LoggerFactory.getLogger(AccessAdminService.class);
 
     private final BusinessGroupRepository businessGroupRepository;
     private final AppUserRepository appUserRepository;
@@ -47,13 +51,14 @@ public class AccessAdminService {
 
     @Transactional(readOnly = true)
     public List<GroupSummary> listGroups() {
-        return businessGroupRepository.findAllWithCreatedByAndOwner().stream()
+        return businessGroupRepository.findAllWithOwner().stream()
                 .map(this::toGroupSummary)
                 .toList();
     }
 
     @Transactional
     public GroupSummary updateGroup(long groupId, UpdateGroupRequest req) {
+        log.info("service updateGroup groupId={}", groupId);
         BusinessGroup g = ensureGroup(groupId);
         String beforeName = g.getName();
         String beforeDesc = g.getDescription();
@@ -73,6 +78,7 @@ public class AccessAdminService {
     /** Platform admin: name, description, designated owner. */
     @Transactional
     public GroupSummary updateGroupPlatform(long groupId, PutGroupPlatformRequest req) {
+        log.info("service updateGroupPlatform groupId={}", groupId);
         BusinessGroup g = ensureGroup(groupId);
         String beforeName = g.getName();
         String beforeDesc = g.getDescription();
@@ -96,6 +102,7 @@ public class AccessAdminService {
 
     @Transactional
     public GroupSummary createGroup(CreateGroupRequest req) {
+        log.info("service createGroup code={}", req.code());
         String code = normalizeGroupCode(req.code());
         if (businessGroupRepository.existsByCode(code)) {
             throw new ResponseStatusException(HttpStatus.CONFLICT, "group code already exists");
@@ -106,12 +113,6 @@ public class AccessAdminService {
         String desc = req.description();
         g.setDescription(desc == null || desc.isBlank() ? null : desc.trim());
         applyOwner(g, req.ownerUserId());
-        if (req.createdByUserId() != null) {
-            AppUser createdBy = appUserRepository
-                    .findById(req.createdByUserId())
-                    .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "createdBy user not found"));
-            g.setCreatedBy(createdBy);
-        }
         g = businessGroupRepository.save(g);
         Map<String, Object> d = new LinkedHashMap<>();
         d.put("code", g.getCode());
@@ -123,6 +124,7 @@ public class AccessAdminService {
 
     @Transactional
     public void deleteGroup(long groupId) {
+        log.info("service deleteGroup groupId={}", groupId);
         BusinessGroup g = ensureGroup(groupId);
         String label = g.getName() + " (" + g.getCode() + ")";
         businessGroupRepository.delete(g);
@@ -131,6 +133,7 @@ public class AccessAdminService {
 
     @Transactional
     public UserSummary updateUser(long userId, UpdateUserRequest req) {
+        log.info("service updateUser userId={}", userId);
         AppUser u = appUserRepository
                 .findById(userId)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "user not found"));
@@ -170,14 +173,15 @@ public class AccessAdminService {
                 g.getCode(),
                 g.getName(),
                 g.getDescription(),
-                g.getCreatedBy() != null ? g.getCreatedBy().getId() : null,
-                g.getCreatedBy() != null ? g.getCreatedBy().getDisplayName() : null,
                 g.getOwner() != null ? g.getOwner().getId() : null,
-                g.getOwner() != null ? g.getOwner().getDisplayName() : null);
+                g.getOwner() != null ? g.getOwner().getDisplayName() : null,
+                g.getCreatedAt(),
+                g.getUpdatedAt());
     }
 
     @Transactional(readOnly = true)
     public List<UserSummary> listUsers() {
+        log.debug("service listUsers");
         return appUserRepository.findAll().stream()
                 .map(u -> new UserSummary(
                         u.getId(),
@@ -193,6 +197,7 @@ public class AccessAdminService {
 
     @Transactional
     public UserSummary createUser(CreateUserRequest req) {
+        log.info("service createUser username={}", req.username());
         String username = req.username().trim();
         if (appUserRepository.existsByUsername(username)) {
             throw new ResponseStatusException(HttpStatus.CONFLICT, "username already exists");
@@ -226,6 +231,7 @@ public class AccessAdminService {
 
     @Transactional(readOnly = true)
     public List<MemberRow> listMembers(long groupId) {
+        log.debug("service listMembers groupId={}", groupId);
         ensureGroup(groupId);
         return groupMembershipRepository.findAllByGroupIdWithUser(groupId).stream()
                 .map(m -> new MemberRow(
@@ -240,6 +246,7 @@ public class AccessAdminService {
 
     @Transactional
     public MemberRow upsertMember(long groupId, long userId, String roleRaw) {
+        log.info("service upsertMember groupId={} userId={} role={}", groupId, userId, roleRaw);
         if (roleRaw != null && "VIEWER".equalsIgnoreCase(roleRaw.trim())) {
             throw new ResponseStatusException(
                     HttpStatus.BAD_REQUEST,
@@ -250,7 +257,8 @@ public class AccessAdminService {
         AppUser user = appUserRepository
                 .findById(userId)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "user not found"));
-        GroupMembershipRole role = parseRole(roleRaw);
+        // Membership in IM is Analyst-only. Designated owner is set on the group (Platform admin), not via this API.
+        GroupMembershipRole role = parseMemberRoleForUpsert(roleRaw);
         GroupMembership m = groupMembershipRepository
                 .findByGroup_IdAndUser_Id(groupId, userId)
                 .orElseGet(GroupMembership::new);
@@ -276,6 +284,7 @@ public class AccessAdminService {
 
     @Transactional
     public void removeMember(long groupId, long userId) {
+        log.info("service removeMember groupId={} userId={}", groupId, userId);
         ensureGroup(groupId);
         var existing = groupMembershipRepository.findByGroup_IdAndUser_Id(groupId, userId);
         if (existing.isEmpty()) {
@@ -316,14 +325,19 @@ public class AccessAdminService {
         return t;
     }
 
-    private static GroupMembershipRole parseRole(String raw) {
-        try {
-            return GroupMembershipRole.fromCode(raw);
-        } catch (IllegalArgumentException e) {
-            throw new ResponseStatusException(
-                    HttpStatus.BAD_REQUEST,
-                    "invalid role, expected BUSINESS_GROUP_OWNER | BUSINESS_GROUP_ANALYST");
+    /** Only elevated role allowed for PUT /groups/{id}/members — Analyst. Owner is via {@code owner_user_id} (platform). */
+    private static GroupMembershipRole parseMemberRoleForUpsert(String raw) {
+        if (raw == null || raw.isBlank()) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "role required");
         }
+        String t = raw.trim();
+        if ("BUSINESS_GROUP_ANALYST".equals(t)) {
+            return GroupMembershipRole.BUSINESS_GROUP_ANALYST;
+        }
+        throw new ResponseStatusException(
+                HttpStatus.BAD_REQUEST,
+                "group membership role must be BUSINESS_GROUP_ANALYST; "
+                        + "designated owner is set under Platform admin (business group), not membership roles");
     }
 
     private static String normalizeEmail(String raw) {

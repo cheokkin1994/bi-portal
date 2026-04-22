@@ -10,7 +10,15 @@ public class HomeController {
      * SPA entry points: direct navigation / refresh must serve {@code index.html} so the client router can run.
      * API routes live under {@code /api/**} and are not matched here.
      */
-    @GetMapping({"/", "/glossary", "/business-groups", "/platform"})
+    @GetMapping({
+        "/",
+        "/glossary",
+        "/glossary/",
+        "/business-groups",
+        "/business-groups/",
+        "/platform",
+        "/platform/"
+    })
     public String index() {
         return "forward:/index.html";
     }

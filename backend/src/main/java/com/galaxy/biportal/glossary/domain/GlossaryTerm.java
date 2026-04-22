@@ -1,13 +1,25 @@
 package com.galaxy.biportal.glossary.domain;
 
+import com.galaxy.biportal.access.domain.BusinessGroup;
+import com.galaxy.biportal.access.domain.BusinessGroupDomain;
+import com.galaxy.biportal.access.domain.BusinessGroupSubModule;
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
+import jakarta.persistence.FetchType;
 import jakarta.persistence.GeneratedValue;
 import jakarta.persistence.GenerationType;
 import jakarta.persistence.Id;
+import jakarta.persistence.JoinColumn;
+import jakarta.persistence.ManyToOne;
 import jakarta.persistence.Table;
 import java.time.OffsetDateTime;
+import org.hibernate.annotations.CreationTimestamp;
+import org.hibernate.annotations.UpdateTimestamp;
 
+/**
+ * Glossary metric: scoped to a {@link BusinessGroup}, always under a {@link BusinessGroupDomain};
+ * {@link BusinessGroupSubModule} is optional.
+ */
 @Entity
 @Table(name = "glossary_terms")
 public class GlossaryTerm {
@@ -16,17 +28,23 @@ public class GlossaryTerm {
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
 
+    @ManyToOne(fetch = FetchType.LAZY, optional = false)
+    @JoinColumn(name = "business_group_id", nullable = false)
+    private BusinessGroup businessGroup;
+
+    @ManyToOne(fetch = FetchType.LAZY, optional = false)
+    @JoinColumn(name = "domain_id", nullable = false)
+    private BusinessGroupDomain domain;
+
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "sub_module_id")
+    private BusinessGroupSubModule subModule;
+
     @Column(nullable = false, length = 200)
     private String name;
 
     @Column(name = "english_name", nullable = false, length = 200)
     private String englishName;
-
-    @Column(name = "business_domain", nullable = false, length = 100)
-    private String businessDomain;
-
-    @Column(name = "sub_module", length = 120)
-    private String subModule;
 
     @Column(columnDefinition = "text")
     private String description;
@@ -46,11 +64,28 @@ public class GlossaryTerm {
     @Column(name = "approval_status", nullable = false, length = 40)
     private String approvalStatus;
 
+    @CreationTimestamp
+    @Column(name = "created_at", nullable = false, updatable = false)
+    private OffsetDateTime createdAt;
+
+    @UpdateTimestamp
     @Column(name = "updated_at", nullable = false)
     private OffsetDateTime updatedAt;
 
     public Long getId() {
         return id;
+    }
+
+    public BusinessGroup getBusinessGroup() {
+        return businessGroup;
+    }
+
+    public BusinessGroupDomain getDomain() {
+        return domain;
+    }
+
+    public BusinessGroupSubModule getSubModule() {
+        return subModule;
     }
 
     public String getName() {
@@ -59,14 +94,6 @@ public class GlossaryTerm {
 
     public String getEnglishName() {
         return englishName;
-    }
-
-    public String getBusinessDomain() {
-        return businessDomain;
-    }
-
-    public String getSubModule() {
-        return subModule;
     }
 
     public String getDescription() {
@@ -91,6 +118,10 @@ public class GlossaryTerm {
 
     public String getApprovalStatus() {
         return approvalStatus;
+    }
+
+    public OffsetDateTime getCreatedAt() {
+        return createdAt;
     }
 
     public OffsetDateTime getUpdatedAt() {

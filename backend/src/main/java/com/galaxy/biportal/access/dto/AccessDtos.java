@@ -4,6 +4,7 @@ import com.fasterxml.jackson.annotation.JsonAlias;
 import com.fasterxml.jackson.annotation.JsonProperty;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
+import java.time.OffsetDateTime;
 
 public final class AccessDtos {
 
@@ -15,11 +16,10 @@ public final class AccessDtos {
             String code,
             String name,
             String description,
-            Long createdByUserId,
-            String createdByDisplayName,
             Long ownerUserId,
-            String ownerDisplayName
-    ) {}
+            String ownerDisplayName,
+            OffsetDateTime createdAt,
+            OffsetDateTime updatedAt) {}
 
     /** Profile fields editable from Group access UI; designated owner is managed elsewhere (platform admin). */
     public record UpdateGroupRequest(@NotBlank String name, String description) {}
@@ -31,9 +31,7 @@ public final class AccessDtos {
             @NotBlank String code,
             @NotBlank String name,
             String description,
-            @NotNull Long ownerUserId,
-            Long createdByUserId
-    ) {}
+            @NotNull Long ownerUserId) {}
 
     public record UpdateUserRequest(
             @NotBlank String displayName,
@@ -99,5 +97,34 @@ public final class AccessDtos {
             String summary,
             String detailsJson
     ) {}
+
+    public record BusinessDomainRow(
+            long id,
+            String code,
+            String name,
+            String description,
+            Long proposerUserId,
+            String proposerDisplayName,
+            OffsetDateTime proposedAt,
+            OffsetDateTime updatedAt) {}
+
+    public record CreateBusinessDomainRequest(@NotBlank String code, @NotBlank String name, String description) {}
+
+    public record UpdateBusinessDomainRequest(@NotBlank String name, String description) {}
+
+    public record BusinessSubModuleRow(
+            long id,
+            long domainId,
+            String code,
+            String name,
+            String description,
+            Long proposerUserId,
+            String proposerDisplayName,
+            OffsetDateTime proposedAt,
+            OffsetDateTime updatedAt) {}
+
+    public record CreateBusinessSubModuleRequest(@NotBlank String code, @NotBlank String name, String description) {}
+
+    public record UpdateBusinessSubModuleRequest(@NotBlank String name, String description) {}
 
 }

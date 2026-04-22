@@ -11,7 +11,7 @@ public record GlossaryTermQuery(
         List<String> subModule,
         List<String> status,
         List<String> owner,
-        @Pattern(regexp = "id|name|englishName|businessDomain|subModule|owner|status|updatedAt", message = "invalid sortBy")
+        @Pattern(regexp = "id|name|englishName|businessDomain|subModule|businessGroupCode|owner|status|createdAt|updatedAt", message = "invalid sortBy")
         String sortBy,
         @Pattern(regexp = "asc|desc", flags = Pattern.Flag.CASE_INSENSITIVE, message = "invalid sortOrder")
         String sortOrder,

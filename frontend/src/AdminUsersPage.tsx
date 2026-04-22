@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   Button,
   Card,
@@ -15,8 +15,26 @@ import {
   message,
 } from 'antd'
 import type { ColumnsType } from 'antd/es/table'
+import {
+  CODE_FIELD_HINT,
+  CODE_VALIDATION_MESSAGE,
+  isValidStableCode,
+  suggestStableCodeFromLabel,
+} from './stableCodeField'
+import { formatUtcLabel } from './formatUtc'
 
 const { Text, Title } = Typography
+
+const groupCodeFormRules = [
+  { required: true, message: 'Required' },
+  () => ({
+    validator(_: unknown, value: string | undefined) {
+      if (!value?.trim()) return Promise.resolve()
+      if (!isValidStableCode(value)) return Promise.reject(new Error(CODE_VALIDATION_MESSAGE))
+      return Promise.resolve()
+    },
+  }),
+]
 
 type UserSummary = {
   id: number
@@ -35,10 +53,10 @@ type GroupSummary = {
   code: string
   name: string
   description?: string | null
-  createdByUserId?: number | null
-  createdByDisplayName?: string | null
   ownerUserId?: number | null
   ownerDisplayName?: string | null
+  createdAt?: string | null
+  updatedAt?: string | null
 }
 
 type AuditEventRow = {
@@ -255,9 +273,12 @@ export default function AdminUsersPage() {
     }
   }
 
+  const groupCodeManualRef = useRef(false)
+
   const openCreateGroup = () => {
     setGroupModalMode('create')
     setEditingGroup(null)
+    groupCodeManualRef.current = false
     groupForm.resetFields()
     void loadUsers()
     setGroupModalOpen(true)
@@ -374,7 +395,7 @@ export default function AdminUsersPage() {
         ),
     },
     {
-      title: 'Platform admin',
+      title: 'Platform Admin',
       dataIndex: 'globalAdmin',
       key: 'globalAdmin',
       width: 120,
@@ -456,6 +477,28 @@ export default function AdminUsersPage() {
       render: (_, g) => g.ownerDisplayName ?? EM_DASH,
     },
     {
+      title: 'Created (UTC)',
+      key: 'createdAt',
+      width: 186,
+      sorter: (a, b) => (a.createdAt ?? '').localeCompare(b.createdAt ?? ''),
+      render: (_, g) => (
+        <Text code style={{ fontSize: 12 }}>
+          {formatUtcLabel(g.createdAt)}
+        </Text>
+      ),
+    },
+    {
+      title: 'Updated (UTC)',
+      key: 'updatedAt',
+      width: 186,
+      sorter: (a, b) => (a.updatedAt ?? '').localeCompare(b.updatedAt ?? ''),
+      render: (_, g) => (
+        <Text code style={{ fontSize: 12 }}>
+          {formatUtcLabel(g.updatedAt)}
+        </Text>
+      ),
+    },
+    {
       title: '',
       key: 'act',
       width: 200,
@@ -509,9 +552,20 @@ export default function AdminUsersPage() {
       const name = g.name.toLowerCase()
       const desc = (g.description ?? '').toLowerCase()
       const owner = (g.ownerDisplayName ?? '').toLowerCase()
+      const ownerId = g.ownerUserId != null ? String(g.ownerUserId) : ''
+      const created = (g.createdAt ?? '').toLowerCase()
+      const updated = (g.updatedAt ?? '').toLowerCase()
       const idStr = String(g.id)
       return tokens.every(
-        (t) => code.includes(t) || name.includes(t) || desc.includes(t) || owner.includes(t) || idStr.includes(t)
+        (t) =>
+          code.includes(t) ||
+          name.includes(t) ||
+          desc.includes(t) ||
+          owner.includes(t) ||
+          ownerId.includes(t) ||
+          created.includes(t) ||
+          updated.includes(t) ||
+          idStr.includes(t),
       )
     })
   }, [groups, groupQuery])
@@ -618,12 +672,12 @@ export default function AdminUsersPage() {
     <Space direction="vertical" size="large" style={{ width: '100%' }}>
       <div>
         <Title level={4} style={{ color: '#fff', marginBottom: 8 }}>
-          Platform administration
+          Global Setting
         </Title>
         <Text type="secondary">
           Manage <Text strong>platform users</Text> (display name, email, platform admin flag) and{' '}
-          <Text strong>business groups</Text> (create, designated owner, rename, delete). Membership per group stays
-          under <Text strong>Business group management</Text>.
+          <Text strong>business groups</Text> (create, designated owner, rename, delete). Membership per group is
+          managed under <Text strong>Information Management</Text>.
         </Text>
       </div>
 
@@ -635,7 +689,7 @@ export default function AdminUsersPage() {
             label: 'Users',
             children: (
               <Space direction="vertical" size="large" style={{ width: '100%' }}>
-                <Card title="Create user" styles={{ title: { color: 'rgba(255,255,255,0.85)' } }}>
+                <Card title="Create User" styles={{ title: { color: 'rgba(255,255,255,0.85)' } }}>
                   <Form
                     form={createForm}
                     layout="vertical"
@@ -666,7 +720,7 @@ export default function AdminUsersPage() {
                     >
                       <Input type="email" placeholder="name@company.com" autoComplete="email" />
                     </Form.Item>
-                    <Form.Item name="globalAdmin" label="Platform admin" valuePropName="checked">
+                    <Form.Item name="globalAdmin" label="Platform Admin" valuePropName="checked">
                       <Switch />
                     </Form.Item>
                     <Form.Item>
@@ -677,7 +731,7 @@ export default function AdminUsersPage() {
                   </Form>
                 </Card>
 
-                <Card title="All users" styles={{ title: { color: 'rgba(255,255,255,0.85)' } }}>
+                <Card title="All Users" styles={{ title: { color: 'rgba(255,255,255,0.85)' } }}>
                   <Space direction="vertical" size="small" style={{ width: '100%' }}>
                     <Space wrap align="center" style={{ width: '100%', justifyContent: 'space-between' }}>
                       <Input
@@ -691,9 +745,6 @@ export default function AdminUsersPage() {
                         {filteredUsers.length} of {users.length}
                       </Text>
                     </Space>
-                    <Text type="secondary" style={{ fontSize: 12 }}>
-                      Tip: click column headers to sort; use the Platform admin filter dropdown to narrow.
-                    </Text>
                   </Space>
                   <Table<UserSummary>
                     rowKey={(r) => String(r.id)}
@@ -709,14 +760,14 @@ export default function AdminUsersPage() {
           },
           {
             key: 'groups',
-            label: 'Business groups',
+            label: 'Business Groups',
             children: (
               <Card
-                title="Business groups"
+                title="Business Groups"
                 styles={{ title: { color: 'rgba(255,255,255,0.85)' } }}
                 extra={
                   <Button type="primary" onClick={() => void openCreateGroup()}>
-                    New group
+                    New Group
                   </Button>
                 }
               >
@@ -724,7 +775,7 @@ export default function AdminUsersPage() {
                   <Space wrap align="center" style={{ width: '100%', justifyContent: 'space-between' }}>
                     <Input
                       allowClear
-                      placeholder="Filter groups: code, name, owner, description, or ID (space = all terms)"
+                      placeholder="Filter groups: code, name, owner, description, dates, or ID (space = all terms)"
                       value={groupQuery}
                       onChange={(e) => setGroupQuery(e.target.value)}
                       style={{ minWidth: 320, maxWidth: 620 }}
@@ -742,7 +793,7 @@ export default function AdminUsersPage() {
                     columns={groupColumns}
                     dataSource={filteredGroups}
                     pagination={false}
-                    scroll={{ x: 960 }}
+                    scroll={{ x: 1400 }}
                   />
                 </Space>
               </Card>
@@ -750,10 +801,10 @@ export default function AdminUsersPage() {
           },
           {
             key: 'audit',
-            label: 'Audit log',
+            label: 'Audit Log',
             children: (
               <Card
-                title="Audit log"
+                title="Audit Log"
                 styles={{ title: { color: 'rgba(255,255,255,0.85)' } }}
                 extra={
                   <Button
@@ -824,7 +875,7 @@ export default function AdminUsersPage() {
           >
             <Input type="email" allowClear />
           </Form.Item>
-          <Form.Item name="globalAdmin" label="Platform admin" valuePropName="checked">
+          <Form.Item name="globalAdmin" label="Platform Admin" valuePropName="checked">
             <Switch />
           </Form.Item>
         </Form>
@@ -847,18 +898,46 @@ export default function AdminUsersPage() {
             <Form.Item
               name="code"
               label="Code (unique, immutable)"
-              rules={[{ required: true, message: 'Required' }]}
-              extra="Lowercase letters, digits, hyphen, underscore; e.g. acme_corp"
+              rules={groupCodeFormRules}
+              extra={
+                <>
+                  {CODE_FIELD_HINT}{' '}
+                  <Button
+                    type="link"
+                    size="small"
+                    style={{ padding: 0, height: 'auto', fontSize: 12 }}
+                    onClick={() => {
+                      const name = groupForm.getFieldValue('name') as string | undefined
+                      groupForm.setFieldsValue({ code: suggestStableCodeFromLabel(name ?? '') })
+                      groupCodeManualRef.current = false
+                    }}
+                  >
+                    Suggest from display name
+                  </Button>
+                </>
+              }
             >
-              <Input placeholder="e.g. acme_corp" autoComplete="off" />
+              <Input
+                placeholder="e.g. acme_corp"
+                autoComplete="off"
+                onChange={() => {
+                  groupCodeManualRef.current = true
+                }}
+              />
             </Form.Item>
           ) : (
-            <Form.Item label="Code (read-only)">
+            <Form.Item label="Code (read-only)" extra={CODE_FIELD_HINT}>
               <Input disabled value={editingGroup?.code ?? ''} />
             </Form.Item>
           )}
           <Form.Item name="name" label="Display name" rules={[{ required: true, message: 'Required' }]}>
-            <Input />
+            <Input
+              onChange={(e) => {
+                if (groupModalMode !== 'create') return
+                if (groupCodeManualRef.current) return
+                groupForm.setFieldsValue({ code: suggestStableCodeFromLabel(e.target.value) })
+              }}
+            />
           </Form.Item>
           <Form.Item name="description" label="Description">
             <Input.TextArea rows={3} allowClear />
@@ -866,12 +945,20 @@ export default function AdminUsersPage() {
           <Form.Item
             name="ownerUserId"
             label="Designated owner"
-            rules={groupModalMode === 'create' ? [{ required: true, message: 'Owner is required' }] : undefined}
-            extra={groupModalMode === 'create' ? 'Required when creating a business group.' : undefined}
+            rules={groupModalMode === 'create' ? [{ required: true, message: 'Designated owner is required' }] : undefined}
+            extra={
+              groupModalMode === 'create'
+                ? 'Required. This sets the designated owner for the group. Information Management only adds Business Group Analyst memberships, not owner.'
+                : 'Updates the designated owner. Analyst roles in a group are managed under Information Management → Members & Roles.'
+            }
           >
             <Select
-              allowClear
-              placeholder="Optional"
+              allowClear={groupModalMode !== 'create'}
+              placeholder={
+                groupModalMode === 'create'
+                  ? 'Select designated owner'
+                  : 'Select designated owner (optional)'
+              }
               options={userOptions}
               showSearch
               optionFilterProp="label"

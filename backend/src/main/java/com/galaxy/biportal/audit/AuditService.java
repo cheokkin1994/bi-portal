@@ -1,5 +1,6 @@
 package com.galaxy.biportal.audit;
 
+import com.galaxy.biportal.web.RequestActorSupport;
 import jakarta.servlet.http.HttpServletRequest;
 import java.util.LinkedHashMap;
 import java.util.Map;
@@ -24,7 +25,7 @@ public class AuditService {
 
     public void record(String action, String resourceType, Object resourceId, String summary, Map<String, Object> details) {
         HttpServletRequest req = currentRequest();
-        Long actorUserId = parseLongHeader(req, "X-Actor-UserId");
+        Long actorUserId = RequestActorSupport.actorUserIdOrNull();
         String actorLabel = header(req, "X-Actor");
         String requestId = header(req, "X-Request-Id");
         if (requestId == null || requestId.isBlank()) {
@@ -63,16 +64,6 @@ public class AuditService {
         if (req == null) return null;
         String v = req.getHeader(name);
         return v == null || v.isBlank() ? null : v;
-    }
-
-    private static Long parseLongHeader(HttpServletRequest req, String name) {
-        String v = header(req, name);
-        if (v == null) return null;
-        try {
-            return Long.parseLong(v.trim());
-        } catch (NumberFormatException e) {
-            return null;
-        }
     }
 
     /** Minimal JSON encoder to avoid extra deps (values are stringified). */

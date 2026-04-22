@@ -23,3 +23,11 @@ spring:
 
 server:
   port: 8080
+
+logging:
+  level:
+    com.galaxy.biportal.access.service.AccessAdminService: DEBUG
+# Until real login supplies X-Actor-UserId on each request, optional default app_users id for registry proposer (domains / sub-modules). Use 0 to disable.
+biportal:
+  security:
+    default-actor-user-id: ${BIPORTAL_DEFAULT_ACTOR_USER_ID:0}

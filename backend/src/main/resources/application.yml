@@ -23,6 +23,8 @@ spring:
 
 server:
   port: 8080
+  # Listen on all interfaces (use SERVER_ADDRESS=127.0.0.1 to restrict to localhost)
+  address: 0.0.0.0
 
 logging:
   level:

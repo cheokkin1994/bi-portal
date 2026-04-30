@@ -126,6 +126,36 @@ function approvalTag(approval: string) {
   )
 }
 
+type AuthSession =
+  | { kind: 'loading' }
+  | { kind: 'oauth_off' }
+  | { kind: 'anonymous' }
+  | { kind: 'user'; displayName: string; platformAdmin: boolean }
+
+async function fetchAuthSession(): Promise<Exclude<AuthSession, { kind: 'loading' }>> {
+  try {
+    const response = await fetch('/api/me', { credentials: 'include' })
+    if (response.ok) {
+      const data = (await response.json()) as Record<string, unknown>
+      if (data.oauthLoginEnabled === false) return { kind: 'oauth_off' }
+      if (typeof data.userId === 'number') {
+        return {
+          kind: 'user',
+          displayName:
+            typeof data.displayName === 'string' && data.displayName.trim()
+              ? data.displayName.trim()
+              : `User ${data.userId}`,
+          platformAdmin: Boolean(data.platformAdmin),
+        }
+      }
+      return { kind: 'anonymous' }
+    }
+    return { kind: 'anonymous' }
+  } catch {
+    return { kind: 'anonymous' }
+  }
+}
+
 async function fetchTerms(params: URLSearchParams): Promise<PageResponse<GlossaryTermRow>> {
   const response = await fetch(`/api/glossary/terms?${params.toString()}`)
   if (!response.ok) {
@@ -148,7 +178,23 @@ export default function App() {
   const navigate = useNavigate()
   const location = useLocation()
   const appView = useMemo(() => viewFromPathname(location.pathname), [location.pathname])
-  const showPlatformAdminNav = isPlatformAdminNavVisible()
+
+  const [authSession, setAuthSession] = useState<AuthSession>({ kind: 'loading' })
+
+  useEffect(() => {
+    let cancelled = false
+    void (async () => {
+      const session = await fetchAuthSession()
+      if (!cancelled) setAuthSession(session)
+    })()
+    return () => {
+      cancelled = true
+    }
+  }, [location.pathname])
+
+  const showPlatformNav =
+    isPlatformAdminNavVisible() || (authSession.kind === 'user' && authSession.platformAdmin)
+
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [rows, setRows] = useState<GlossaryTermRow[]>([])
@@ -194,10 +240,11 @@ export default function App() {
   }, [location.pathname, navigate])
 
   useEffect(() => {
-    if (!showPlatformAdminNav && location.pathname === PATH_PLATFORM) {
+    if (authSession.kind === 'loading') return
+    if (!showPlatformNav && location.pathname === PATH_PLATFORM) {
       navigate(PATH_GLOSSARY, { replace: true })
     }
-  }, [showPlatformAdminNav, location.pathname, navigate])
+  }, [authSession.kind, showPlatformNav, location.pathname, navigate])
 
   useEffect(() => {
     // initial load (top 50 alphabetically)
@@ -552,7 +599,7 @@ export default function App() {
             >
               Business Group Management
             </Button>
-            {showPlatformAdminNav ? (
+            {showPlatformNav ? (
               <Button
                 type={appView === 'platformUsers' ? 'primary' : 'default'}
                 onClick={() => navigate(PATH_PLATFORM)}
@@ -560,6 +607,22 @@ export default function App() {
                 Platform administration
               </Button>
             ) : null}
+            {authSession.kind === 'loading' ? (
+              <Text style={{ color: 'rgba(183,192,223,0.75)' }}>Checking sign-in…</Text>
+            ) : authSession.kind === 'oauth_off' ? null : authSession.kind === 'anonymous' ? (
+              <Button type="primary" href="/oauth2/authorization/google">
+                Sign in with Google
+              </Button>
+            ) : (
+              <>
+                <Text ellipsis style={{ maxWidth: 200, color: 'rgba(200,210,255,0.92)' }}>
+                  {authSession.displayName}
+                </Text>
+                <Button type="default" href="/logout">
+                  Sign out
+                </Button>
+              </>
+            )}
           </Space>
         </Header>
         <Content

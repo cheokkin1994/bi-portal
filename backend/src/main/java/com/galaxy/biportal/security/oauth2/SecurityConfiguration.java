@@ -48,6 +48,7 @@ public class SecurityConfiguration {
     SecurityFilterChain securityFilterChain(
             HttpSecurity http,
             ObjectProvider<ClientRegistrationRepository> clientRegistrations,
+            ObjectProvider<PortalOidcUserLoader> portalOidcUserLoader,
             ObjectProvider<AppOAuth2UserService> appOAuth2UserService)
             throws Exception {
         http.csrf(csrf -> csrf.disable());
@@ -60,10 +61,11 @@ public class SecurityConfiguration {
         }
 
         ClientRegistrationRepository registrationRepository = clientRegistrations.getIfAvailable();
+        PortalOidcUserLoader oidcUserLoaderBean = portalOidcUserLoader.getIfAvailable();
         AppOAuth2UserService userServiceBean = appOAuth2UserService.getIfAvailable();
-        if (registrationRepository == null || userServiceBean == null) {
+        if (registrationRepository == null || oidcUserLoaderBean == null || userServiceBean == null) {
             throw new IllegalStateException(
-                    "biportal.security.oauth2-login-enabled=true but ClientRegistrationRepository or AppOAuth2UserService is missing");
+                    "biportal.security.oauth2-login-enabled=true but ClientRegistrationRepository or OAuth user loaders are missing");
         }
 
         AuthenticationSuccessHandler successHandler = buildOauthSuccessHandler();
@@ -86,9 +88,10 @@ public class SecurityConfiguration {
 
         http.oauth2Login(oauth -> oauth.clientRegistrationRepository(registrationRepository)
                 .successHandler(successHandler)
-                .userInfoEndpoint(ui -> ui.userService(userServiceBean)));
+                .userInfoEndpoint(ui -> ui.oidcUserService(oidcUserLoaderBean).userService(userServiceBean)));
 
-        http.logout(lo -> lo.logoutSuccessUrl(oauthSuccessRedirectUri));
+        http.logout(lo -> lo.logoutRequestMatcher(new AntPathRequestMatcher("/logout"))
+                .logoutSuccessUrl(oauthSuccessRedirectUri));
         http.exceptionHandling(eh -> eh.defaultAuthenticationEntryPointFor(
                 new HttpStatusEntryPoint(HttpStatus.UNAUTHORIZED), new AntPathRequestMatcher("/api/**")));
 

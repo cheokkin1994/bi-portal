@@ -1,4 +1,6 @@
 spring:
+  config:
+    import: optional:classpath:application-local.yml
   datasource:
     # currentSchema avoids "no schema has been selected to create in" when public was dropped or search_path is empty
     url: ${DB_URL:jdbc:postgresql://localhost:5432/bi_portal?currentSchema=public}
@@ -29,10 +31,10 @@ server:
 logging:
   level:
     com.galaxy.biportal.access.service.AccessAdminService: DEBUG
+    org.springframework.security: DEBUG
 #
-# OAuth2 (Google OIDC): set GOOGLE_OIDC_CLIENT_ID, GOOGLE_OIDC_CLIENT_SECRET, and BIPORTAL_OAUTH2_LOGIN=true .
-# Redirect URI registered in Google Cloud Console: http://localhost:8080/login/oauth2/code/google
-#
+# OAuth2 local secrets: optional file application-local.yml (gitignored; copy from application-local.yml.example).
+# Redirect URI (Google Console): http://localhost:8080/login/oauth2/code/google
 # With oauth2-login-enabled=false (default), all requests stay permitted (existing local behaviour).
 biportal:
   security:
@@ -41,3 +43,9 @@ biportal:
     # Dev: spoofable X-Actor-UserId / X-Actor and default-actor-user-id. Disable for staging/production.
     allow-legacy-actor-headers: ${BIPORTAL_ALLOW_LEGACY_ACTOR_HEADERS:true}
     default-actor-user-id: ${BIPORTAL_DEFAULT_ACTOR_USER_ID:0}
+    oauth:
+      google:
+        registration-id: google
+        # Prefer BIPORTAL_*; GOOGLE_OIDC_* kept as alternate env names. Never put real secrets in this file.
+        client-id: ${BIPORTAL_GOOGLE_CLIENT_ID:${GOOGLE_OIDC_CLIENT_ID:}}
+        client-secret: ${BIPORTAL_GOOGLE_CLIENT_SECRET:${GOOGLE_OIDC_CLIENT_SECRET:}}

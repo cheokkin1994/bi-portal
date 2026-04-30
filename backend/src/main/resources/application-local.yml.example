@@ -1,0 +1,21 @@
+# Local-only OAuth credentials. Copy to application-local.yml (gitignored), then replace YOUR_*.
+#
+# IMPORTANT: Shell env vars OVERRIDE this file. If you ever ran:
+#   export BIPORTAL_GOOGLE_CLIENT_ID=YOUR_GOOGLE_CLIENT_ID
+# OAuth will send that literal. Fix: unset BIPORTAL_GOOGLE_CLIENT_ID GOOGLE_OIDC_CLIENT_ID
+# then restart the backend.
+#
+# From repo root:
+#   cp backend/src/main/resources/application-local.yml.example backend/src/main/resources/application-local.yml
+# From backend/:
+#   cp src/main/resources/application-local.yml.example src/main/resources/application-local.yml
+
+biportal:
+  security:
+    oauth2-login-enabled: true
+    oauth-success-redirect-uri: http://localhost:5173/
+    oauth:
+      google:
+        registration-id: google
+        client-id: YOUR_GOOGLE_CLIENT_ID
+        client-secret: YOUR_GOOGLE_CLIENT_SECRET

@@ -1,6 +1,7 @@
 package com.galaxy.biportal.security;
 
 import com.galaxy.biportal.security.oauth2.AppOAuth2User;
+import com.galaxy.biportal.security.oauth2.AppOidcUser;
 import jakarta.servlet.http.HttpServletRequest;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.security.core.Authentication;
@@ -11,8 +12,8 @@ import org.springframework.web.context.request.RequestContextHolder;
 import org.springframework.web.context.request.ServletRequestAttributes;
 
 /**
- * Resolves {@code app_users.id} for audits and mutations. Prefer OpenID-backed {@link AppOAuth2User}; optional legacy headers
- * when {@link #allowLegacyActorHeaders} is enabled (development only — turn off for production trials).
+ * Resolves {@code app_users.id} for audits and mutations. Uses {@link AppOidcUser} (Google OIDC) or {@link AppOAuth2User};
+ * optional legacy headers when {@link #allowLegacyActorHeaders} is enabled (development only).
  */
 @Component
 public class ActorIdentityResolver {
@@ -30,6 +31,9 @@ public class ActorIdentityResolver {
         Authentication auth = SecurityContextHolder.getContext().getAuthentication();
         if (auth != null && auth.isAuthenticated()) {
             Object p = auth.getPrincipal();
+            if (p instanceof AppOidcUser u) {
+                return u.appUserId();
+            }
             if (p instanceof AppOAuth2User u) {
                 return u.appUserId();
             }
@@ -50,6 +54,9 @@ public class ActorIdentityResolver {
         Authentication auth = SecurityContextHolder.getContext().getAuthentication();
         if (auth != null && auth.isAuthenticated()) {
             Object p = auth.getPrincipal();
+            if (p instanceof AppOidcUser u) {
+                return u.actorLabel();
+            }
             if (p instanceof AppOAuth2User u) {
                 return u.actorLabel();
             }

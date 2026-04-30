@@ -4,6 +4,7 @@ import com.fasterxml.jackson.annotation.JsonAlias;
 import com.fasterxml.jackson.annotation.JsonProperty;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
+import jakarta.validation.constraints.Size;
 import java.time.OffsetDateTime;
 
 public final class AccessDtos {
@@ -83,6 +84,12 @@ public final class AccessDtos {
     ) {}
 
     public record PutMemberRequest(@NotNull Long userId, @NotBlank String role) {}
+
+    /** Self-service: update portal contact email for the signed-in user only. */
+    public record PutMeContactRequest(
+            /** Blank or null clears {@code app_users.email}. */
+            @Size(max = 320) String email
+    ) {}
 
     public record AuditEventRow(
             long id,

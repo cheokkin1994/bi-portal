@@ -11,6 +11,9 @@ export default defineConfig({
   },
   server: {
     host: true, // 0.0.0.0 — reachable from other machines; use "localhost" to disable
+    port: 5173,
+    /** Fail startup if 5173 is taken so OAuth redirect (default 5173) and this URL stay aligned. */
+    strictPort: true,
     proxy: {
       '/api': {
         target: 'http://localhost:8080',
@@ -21,6 +24,10 @@ export default defineConfig({
         changeOrigin: true,
       },
       '/login': {
+        target: 'http://localhost:8080',
+        changeOrigin: true,
+      },
+      '/logout': {
         target: 'http://localhost:8080',
         changeOrigin: true,
       },

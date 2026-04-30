@@ -2,6 +2,7 @@ package com.galaxy.biportal.security;
 
 import com.galaxy.biportal.security.oauth2.Roles;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.security.authentication.AnonymousAuthenticationToken;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.stereotype.Component;
@@ -20,7 +21,7 @@ public class PortalAuthorization {
             return true;
         }
         Authentication auth = SecurityContextHolder.getContext().getAuthentication();
-        if (auth == null || !auth.isAuthenticated()) {
+        if (!isInteractiveUser(auth)) {
             return false;
         }
         return auth.getAuthorities().stream()
@@ -31,7 +32,12 @@ public class PortalAuthorization {
         if (!oauthLoginEnabled) {
             return true;
         }
-        Authentication auth = SecurityContextHolder.getContext().getAuthentication();
-        return auth != null && auth.isAuthenticated();
+        return isInteractiveUser(SecurityContextHolder.getContext().getAuthentication());
+    }
+
+    private static boolean isInteractiveUser(Authentication auth) {
+        return auth != null
+                && auth.isAuthenticated()
+                && !(auth instanceof AnonymousAuthenticationToken);
     }
 }

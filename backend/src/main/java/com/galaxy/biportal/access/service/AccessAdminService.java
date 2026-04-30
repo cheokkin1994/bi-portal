@@ -12,6 +12,7 @@ import com.galaxy.biportal.access.dto.AccessDtos.PutGroupPlatformRequest;
 import com.galaxy.biportal.access.dto.AccessDtos.UpdateGroupRequest;
 import com.galaxy.biportal.access.dto.AccessDtos.UpdateUserRequest;
 import com.galaxy.biportal.access.dto.AccessDtos.MemberRow;
+import com.galaxy.biportal.access.dto.AccessDtos.PutMeContactRequest;
 import com.galaxy.biportal.access.dto.AccessDtos.UserSummary;
 import com.galaxy.biportal.access.repository.AppUserRepository;
 import com.galaxy.biportal.access.repository.BusinessGroupRepository;
@@ -165,6 +166,25 @@ public class AccessAdminService {
                 u.getIdentityProvider(),
                 u.getExternalSubject(),
                 u.getExternalTenantId());
+    }
+
+    @Transactional
+    public void updateSelfContactEmail(long userId, PutMeContactRequest req) {
+        log.info("service updateSelfContactEmail userId={}", userId);
+        AppUser u = appUserRepository
+                .findById(userId)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "user not found"));
+        String email = normalizeEmail(req.email());
+        if (email != null && !isReasonableEmail(email)) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "invalid email");
+        }
+        String before = u.getEmail();
+        u.setEmail(email);
+        appUserRepository.save(u);
+        Map<String, Object> d = new LinkedHashMap<>();
+        d.put("beforeEmail", before);
+        d.put("afterEmail", u.getEmail());
+        auditService.record("USER_SELF_EMAIL", "app_user", u.getId(), "Updated own contact email", d);
     }
 
     private GroupSummary toGroupSummary(BusinessGroup g) {

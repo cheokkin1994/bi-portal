@@ -10,8 +10,17 @@ export default defineConfig({
     emptyOutDir: true,
   },
   server: {
+    host: true, // 0.0.0.0 — reachable from other machines; use "localhost" to disable
     proxy: {
       '/api': {
+        target: 'http://localhost:8080',
+        changeOrigin: true,
+      },
+      '/oauth2': {
+        target: 'http://localhost:8080',
+        changeOrigin: true,
+      },
+      '/login': {
         target: 'http://localhost:8080',
         changeOrigin: true,
       },

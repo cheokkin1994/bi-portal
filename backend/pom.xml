@@ -17,6 +17,9 @@
 
     <properties>
         <java.version>21</java.version>
+        <flyway.url>jdbc:postgresql://localhost:5432/bi_portal?currentSchema=public</flyway.url>
+        <flyway.user>postgres</flyway.user>
+        <flyway.password>root</flyway.password>
     </properties>
 
     <dependencies>
@@ -31,6 +34,14 @@
         <dependency>
             <groupId>org.springframework.boot</groupId>
             <artifactId>spring-boot-starter-validation</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-starter-security</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-starter-oauth2-client</artifactId>
         </dependency>
         <dependency>
             <groupId>org.flywaydb</groupId>
@@ -57,6 +68,17 @@
             <plugin>
                 <groupId>org.springframework.boot</groupId>
                 <artifactId>spring-boot-maven-plugin</artifactId>
+            </plugin>
+            <plugin>
+                <groupId>org.flywaydb</groupId>
+                <artifactId>flyway-maven-plugin</artifactId>
+                <configuration>
+                    <!-- Override: mvn flyway:repair -Dflyway.url=... -Dflyway.user=... -Dflyway.password=... -->
+                    <url>${flyway.url}</url>
+                    <user>${flyway.user}</user>
+                    <password>${flyway.password}</password>
+                    <locations>filesystem:src/main/resources/db/migration</locations>
+                </configuration>
             </plugin>
         </plugins>
     </build>

@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useState, type Key } from 'react'
 import {
   Button,
   Card,
+  Collapse,
   Input,
   List,
   Select,
@@ -104,6 +105,35 @@ function selectOptionsForMemberRole(serverRole: string | undefined, effectiveRol
 }
 
 const EM_DASH = '—'
+
+/** User-facing map of discoverable flows on this page (query + actions). */
+const BG_MANAGEMENT_FLOWS: { title: string; detail: string }[] = [
+  {
+    title: 'Query / filter business groups',
+    detail:
+      'Left: search by code, name, owner, or group id. Click a row to scope the registry preview to one BG; use Clear selection to show all groups again.',
+  },
+  {
+    title: 'Query domains & sub-modules (registry preview)',
+    detail:
+      'Right: filter by domain code, business keyword, or owner. Expand domain rows to see sub-modules. Use Expand all / Collapse all when not in search mode.',
+  },
+  {
+    title: 'Edit group profile',
+    detail:
+      'Select a business group (dropdown below), open Group Profile: view or change display name and description, then save.',
+  },
+  {
+    title: 'Manage members & roles',
+    detail:
+      'Members & Roles: filter the table, bulk assign Business Group Analyst, search and add members in batch, then Save. Designated owner is set under Platform → Business Groups.',
+  },
+  {
+    title: 'Maintain domains & sub-modules (stable codes)',
+    detail:
+      'Domains & sub-modules tab: choose a group, filter domains and sub-modules, add or edit codes and names. Proposer is resolved on the server when an actor is available.',
+  },
+]
 
 function UserIdentityCell({ u }: { u: UserSummary | undefined }) {
   return (
@@ -1047,6 +1077,40 @@ export default function AdminAccessPage() {
           the preview (click again or Clear to go back). Expand a domain to see sub-modules. Edit stable codes in{' '}
           <Text strong>Domains &amp; sub-modules</Text>. Member changes apply when you click <Text strong>Save</Text>.
         </Text>
+        <Collapse
+          ghost
+          bordered={false}
+          style={{ marginTop: 12, background: 'rgba(255,255,255,0.04)', borderRadius: 8 }}
+          items={[
+            {
+              key: 'bg-flows',
+              label: (
+                <Text strong style={{ color: 'rgba(255,255,255,0.92)' }}>
+                  Business flows on this page
+                </Text>
+              ),
+              children: (
+                <List
+                  size="small"
+                  split={false}
+                  dataSource={BG_MANAGEMENT_FLOWS}
+                  renderItem={(item) => (
+                    <List.Item style={{ padding: '6px 0', border: 'none' }}>
+                      <List.Item.Meta
+                        title={<Text style={{ color: 'rgba(255,255,255,0.95)' }}>{item.title}</Text>}
+                        description={
+                          <Text type="secondary" style={{ fontSize: 12, maxWidth: 720 }}>
+                            {item.detail}
+                          </Text>
+                        }
+                      />
+                    </List.Item>
+                  )}
+                />
+              ),
+            },
+          ]}
+        />
       </div>
 
       <div className="interaction-panel" role="region" aria-label="Business groups and registry preview">

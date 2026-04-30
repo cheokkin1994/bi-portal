@@ -1,6 +1,6 @@
 package com.galaxy.biportal.audit;
 
-import com.galaxy.biportal.web.RequestActorSupport;
+import com.galaxy.biportal.security.ActorIdentityResolver;
 import jakarta.servlet.http.HttpServletRequest;
 import java.util.LinkedHashMap;
 import java.util.Map;
@@ -14,9 +14,11 @@ import org.springframework.web.context.request.ServletRequestAttributes;
 public class AuditService {
 
     private final JdbcTemplate jdbcTemplate;
+    private final ActorIdentityResolver actorIdentityResolver;
 
-    public AuditService(JdbcTemplate jdbcTemplate) {
+    public AuditService(JdbcTemplate jdbcTemplate, ActorIdentityResolver actorIdentityResolver) {
         this.jdbcTemplate = jdbcTemplate;
+        this.actorIdentityResolver = actorIdentityResolver;
     }
 
     public void record(String action, String resourceType, Object resourceId, String summary) {
@@ -25,8 +27,8 @@ public class AuditService {
 
     public void record(String action, String resourceType, Object resourceId, String summary, Map<String, Object> details) {
         HttpServletRequest req = currentRequest();
-        Long actorUserId = RequestActorSupport.actorUserIdOrNull();
-        String actorLabel = header(req, "X-Actor");
+        Long actorUserId = actorIdentityResolver.actorUserIdOrNull();
+        String actorLabel = actorIdentityResolver.actorDisplayLabelOrNull();
         String requestId = header(req, "X-Request-Id");
         if (requestId == null || requestId.isBlank()) {
             requestId = UUID.randomUUID().toString();

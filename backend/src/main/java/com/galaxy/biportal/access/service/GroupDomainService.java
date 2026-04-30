@@ -14,7 +14,7 @@ import com.galaxy.biportal.access.repository.BusinessGroupDomainRepository;
 import com.galaxy.biportal.access.repository.BusinessGroupRepository;
 import com.galaxy.biportal.access.repository.BusinessGroupSubModuleRepository;
 import com.galaxy.biportal.audit.AuditService;
-import com.galaxy.biportal.web.RequestActorSupport;
+import com.galaxy.biportal.security.ActorIdentityResolver;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
@@ -33,9 +33,12 @@ public class GroupDomainService {
     private final BusinessGroupSubModuleRepository subModuleRepository;
     private final AppUserRepository appUserRepository;
     private final AuditService auditService;
+    private final ActorIdentityResolver actorIdentityResolver;
 
-    /** Optional fallback when the request has no {@code X-Actor-UserId} (e.g. local dev before SSO). */
+    /** Default proposer user id — only applied when legacy headers fallback is enabled. */
     private final long defaultActorUserId;
+
+    private final boolean allowLegacyActorHeaders;
 
     public GroupDomainService(
             BusinessGroupRepository businessGroupRepository,
@@ -43,13 +46,17 @@ public class GroupDomainService {
             BusinessGroupSubModuleRepository subModuleRepository,
             AppUserRepository appUserRepository,
             AuditService auditService,
-            @Value("${biportal.security.default-actor-user-id:0}") long defaultActorUserId) {
+            ActorIdentityResolver actorIdentityResolver,
+            @Value("${biportal.security.default-actor-user-id:0}") long defaultActorUserId,
+            @Value("${biportal.security.allow-legacy-actor-headers:false}") boolean allowLegacyActorHeaders) {
         this.businessGroupRepository = businessGroupRepository;
         this.domainRepository = domainRepository;
         this.subModuleRepository = subModuleRepository;
         this.appUserRepository = appUserRepository;
         this.auditService = auditService;
+        this.actorIdentityResolver = actorIdentityResolver;
         this.defaultActorUserId = defaultActorUserId;
+        this.allowLegacyActorHeaders = allowLegacyActorHeaders;
     }
 
     @Transactional(readOnly = true)
@@ -221,11 +228,13 @@ public class GroupDomainService {
     }
 
     private Long resolveProposerUserId() {
-        Long fromHeader = RequestActorSupport.actorUserIdOrNull();
-        if (fromHeader != null && appUserRepository.existsById(fromHeader)) {
-            return fromHeader;
+        Long id = actorIdentityResolver.actorUserIdOrNull();
+        if (id != null && appUserRepository.existsById(id)) {
+            return id;
         }
-        if (defaultActorUserId > 0L && appUserRepository.existsById(defaultActorUserId)) {
+        if (allowLegacyActorHeaders
+                && defaultActorUserId > 0L
+                && appUserRepository.existsById(defaultActorUserId)) {
             return defaultActorUserId;
         }
         return null;

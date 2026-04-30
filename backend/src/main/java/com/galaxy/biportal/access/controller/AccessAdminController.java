@@ -22,6 +22,7 @@ import com.galaxy.biportal.access.service.GroupDomainService;
 import jakarta.validation.Valid;
 import java.util.List;
 import org.springframework.http.HttpStatus;
+import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -51,18 +52,21 @@ public class AccessAdminController {
     }
 
     @GetMapping("/groups")
+    @PreAuthorize("@biportalAuthz.authenticatedOrLegacyOpen()")
     public List<GroupSummary> groups() {
         return accessAdminService.listGroups();
     }
 
     /** Profile fields (name, description only). Owner is maintained by a separate admin flow. */
     @PutMapping("/groups/{groupId}/profile")
+    @PreAuthorize("@biportalAuthz.authenticatedOrLegacyOpen()")
     public GroupSummary putGroupProfile(@PathVariable long groupId, @Valid @RequestBody UpdateGroupRequest body) {
         return accessAdminService.updateGroup(groupId, body);
     }
 
     /** Platform admin: create a business group (unique {@code code}). */
     @PostMapping("/groups")
+    @PreAuthorize("@biportalAuthz.platformAdminOrLegacyOpen()")
     @ResponseStatus(HttpStatus.CREATED)
     public GroupSummary postGroup(@Valid @RequestBody CreateGroupRequest body) {
         return accessAdminService.createGroup(body);
@@ -70,45 +74,53 @@ public class AccessAdminController {
 
     /** Platform admin: name, description, designated owner. */
     @PutMapping("/groups/{groupId}/platform")
+    @PreAuthorize("@biportalAuthz.platformAdminOrLegacyOpen()")
     public GroupSummary putGroupPlatform(@PathVariable long groupId, @Valid @RequestBody PutGroupPlatformRequest body) {
         return accessAdminService.updateGroupPlatform(groupId, body);
     }
 
     @DeleteMapping("/groups/{groupId}")
+    @PreAuthorize("@biportalAuthz.platformAdminOrLegacyOpen()")
     @ResponseStatus(HttpStatus.NO_CONTENT)
     public void deleteGroup(@PathVariable long groupId) {
         accessAdminService.deleteGroup(groupId);
     }
 
     @GetMapping("/users")
+    @PreAuthorize("@biportalAuthz.platformAdminOrLegacyOpen()")
     public List<UserSummary> users() {
         return accessAdminService.listUsers();
     }
 
     @PostMapping("/users")
+    @PreAuthorize("@biportalAuthz.platformAdminOrLegacyOpen()")
     @ResponseStatus(HttpStatus.CREATED)
     public UserSummary createUser(@Valid @RequestBody CreateUserRequest body) {
         return accessAdminService.createUser(body);
     }
 
     @PutMapping("/users/{userId}")
+    @PreAuthorize("@biportalAuthz.platformAdminOrLegacyOpen()")
     public UserSummary putUser(@PathVariable long userId, @Valid @RequestBody UpdateUserRequest body) {
         return accessAdminService.updateUser(userId, body);
     }
 
     /** Owner-managed registry: business domains under this group. */
     @GetMapping("/groups/{groupId}/domains")
+    @PreAuthorize("@biportalAuthz.authenticatedOrLegacyOpen()")
     public List<BusinessDomainRow> listDomains(@PathVariable long groupId) {
         return groupDomainService.listDomains(groupId);
     }
 
     @PostMapping("/groups/{groupId}/domains")
+    @PreAuthorize("@biportalAuthz.authenticatedOrLegacyOpen()")
     @ResponseStatus(HttpStatus.CREATED)
     public BusinessDomainRow postDomain(@PathVariable long groupId, @Valid @RequestBody CreateBusinessDomainRequest body) {
         return groupDomainService.createDomain(groupId, body);
     }
 
     @PutMapping("/groups/{groupId}/domains/{domainId}")
+    @PreAuthorize("@biportalAuthz.authenticatedOrLegacyOpen()")
     public BusinessDomainRow putDomain(
             @PathVariable long groupId,
             @PathVariable long domainId,
@@ -117,17 +129,20 @@ public class AccessAdminController {
     }
 
     @DeleteMapping("/groups/{groupId}/domains/{domainId}")
+    @PreAuthorize("@biportalAuthz.authenticatedOrLegacyOpen()")
     @ResponseStatus(HttpStatus.NO_CONTENT)
     public void deleteDomain(@PathVariable long groupId, @PathVariable long domainId) {
         groupDomainService.deleteDomain(groupId, domainId);
     }
 
     @GetMapping("/groups/{groupId}/domains/{domainId}/sub-modules")
+    @PreAuthorize("@biportalAuthz.authenticatedOrLegacyOpen()")
     public List<BusinessSubModuleRow> listSubModules(@PathVariable long groupId, @PathVariable long domainId) {
         return groupDomainService.listSubModules(groupId, domainId);
     }
 
     @PostMapping("/groups/{groupId}/domains/{domainId}/sub-modules")
+    @PreAuthorize("@biportalAuthz.authenticatedOrLegacyOpen()")
     @ResponseStatus(HttpStatus.CREATED)
     public BusinessSubModuleRow postSubModule(
             @PathVariable long groupId,
@@ -137,6 +152,7 @@ public class AccessAdminController {
     }
 
     @PutMapping("/groups/{groupId}/sub-modules/{subModuleId}")
+    @PreAuthorize("@biportalAuthz.authenticatedOrLegacyOpen()")
     public BusinessSubModuleRow putSubModule(
             @PathVariable long groupId,
             @PathVariable long subModuleId,
@@ -145,22 +161,26 @@ public class AccessAdminController {
     }
 
     @DeleteMapping("/groups/{groupId}/sub-modules/{subModuleId}")
+    @PreAuthorize("@biportalAuthz.authenticatedOrLegacyOpen()")
     @ResponseStatus(HttpStatus.NO_CONTENT)
     public void deleteSubModule(@PathVariable long groupId, @PathVariable long subModuleId) {
         groupDomainService.deleteSubModule(groupId, subModuleId);
     }
 
     @GetMapping("/groups/{groupId}/members")
+    @PreAuthorize("@biportalAuthz.authenticatedOrLegacyOpen()")
     public List<MemberRow> members(@PathVariable long groupId) {
         return accessAdminService.listMembers(groupId);
     }
 
     @PutMapping("/groups/{groupId}/members")
+    @PreAuthorize("@biportalAuthz.authenticatedOrLegacyOpen()")
     public MemberRow putMember(@PathVariable long groupId, @Valid @RequestBody PutMemberRequest body) {
         return accessAdminService.upsertMember(groupId, body.userId(), body.role());
     }
 
     @DeleteMapping("/groups/{groupId}/members/{userId}")
+    @PreAuthorize("@biportalAuthz.authenticatedOrLegacyOpen()")
     @ResponseStatus(HttpStatus.NO_CONTENT)
     public void deleteMember(@PathVariable long groupId, @PathVariable long userId) {
         accessAdminService.removeMember(groupId, userId);
@@ -168,6 +188,7 @@ public class AccessAdminController {
 
     /** Platform admin: read recent audit events. */
     @GetMapping("/audit-events")
+    @PreAuthorize("@biportalAuthz.platformAdminOrLegacyOpen()")
     public List<AuditEventRow> auditEvents(
             @RequestParam(name = "limit", defaultValue = "200") int limit,
             @RequestParam(name = "q", required = false) String q) {

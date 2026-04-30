@@ -29,7 +29,15 @@ server:
 logging:
   level:
     com.galaxy.biportal.access.service.AccessAdminService: DEBUG
-# Until real login supplies X-Actor-UserId on each request, optional default app_users id for registry proposer (domains / sub-modules). Use 0 to disable.
+#
+# OAuth2 (Google OIDC): set GOOGLE_OIDC_CLIENT_ID, GOOGLE_OIDC_CLIENT_SECRET, and BIPORTAL_OAUTH2_LOGIN=true .
+# Redirect URI registered in Google Cloud Console: http://localhost:8080/login/oauth2/code/google
+#
+# With oauth2-login-enabled=false (default), all requests stay permitted (existing local behaviour).
 biportal:
   security:
+    oauth2-login-enabled: ${BIPORTAL_OAUTH2_LOGIN:false}
+    oauth-success-redirect-uri: ${BIPORTAL_OAUTH_SUCCESS_REDIRECT:http://localhost:5173/}
+    # Dev: spoofable X-Actor-UserId / X-Actor and default-actor-user-id. Disable for staging/production.
+    allow-legacy-actor-headers: ${BIPORTAL_ALLOW_LEGACY_ACTOR_HEADERS:true}
     default-actor-user-id: ${BIPORTAL_DEFAULT_ACTOR_USER_ID:0}
